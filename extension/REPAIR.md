@@ -37,7 +37,9 @@ chapter starts, through `src/page-bridge.js`), because a chapter that starts fro
 position does not list its FEN anywhere on the page. Only if the controller can't be
 reached is it replayed from `moveList` + `activeMove` (+ a `studyTags` FEN) with
 `vendor/chess.js`. Interactive study lessons (`OX.gamebookClass` on `main`) deliberately
-show nothing. Page detection uses `analysePage` and `roundPage`.
+show nothing. Page detection uses `analysePage` and `roundPage`. The runner also watches
+`moveList` and `board` (the board's orientation class), so a move or a flip reaches the
+boxes in the next frame; if those stop matching, the boxes still follow within 300 ms.
 `OX.notGames` in `src/anchors.js` lists
 the Lichess pages whose address has the shape of a game id but are not games (`/training`,
 `/practice`…, from lila's `conf/routes`), so they are not taken for a game's page when the
@@ -113,9 +115,21 @@ Things that rely on Lichess internals rather than selectors, and fail quietly:
 - **Left column height** (`src/features/explorerleft.js`): limits the repertoire box's height
   (`--ox-max`) and sets the height of Lichess's chat (`main.analyse > .mchat`) so the column
   ends at the board's bottom. A gap under the board or a squeezed chat means this stopped.
-- **Page styles** (`src/page.css`, applied by Chrome from the manifest): the board colours,
+- **Page styles** (`src/page.css`, applied by Chrome from the manifest):
   hiding the WikiBook and the explorer's Player tab, and swapping the explorer's tables while
   My games is chosen.
+- **Your pieces and board** (`src/look.js`, on every Lichess page, game pages included):
+  one `<style id="ox-look">` sets Lichess's piece variables (`---white-king` … `---black-pawn`,
+  which Lichess puts on `:root` and uses as `.is2d .king.white { background-image:
+  var(---white-king) }`), the board picture in `.is2d cg-board::before`, and the coordinate
+  colours `---cg-ccw` / `---cg-ccb` / `---cg-cs` on `coords`. If Lichess's own pieces or board
+  show although the settings page has a set chosen, one of those names changed: find the new
+  one in Lichess's CSS (DevTools on a piece and on `cg-board::before`) and change `css()` in
+  `look.js`. The health report does not cover this.
+  `src/look-menu.js` puts your sets and boards first into Lichess's own menu: the lists
+  `#dasher_app .sub.piece.d2 > .list` and `#dasher_app .sub.board.d2 > .list`, watched from
+  `.dasher` (lila `ui/dasher/src/piece.ts`, `board.ts`). If they stop appearing there, find
+  the new list selectors in those files and change `MENUS` in `look-menu.js`.
 - **Engine choice:** `src/engine-select.js` and `features/engine.js` write the engine id
   into Lichess's localStorage key `ceval.engine.<variant>` (see `storedEngine` in lila's
   `ui/lib/src/ceval/ctrl.ts`). If Lichess's engine bar stops using "Your Stockfish" although `GET /api/lichess-engine` says `ready`, check that key name.
@@ -149,7 +163,8 @@ its recent commits for the old class name to see what replaced it.
   `OX.readPosition()` in `src/core.js` finds the position, or a feature's `place`.
 - Rules that must stay true:
   - Features only add elements. The few deliberate changes to Lichess's own layout stay in
-    `src/page.css` and `src/features/explorerleft.js`; don't add more elsewhere.
+    `src/page.css` and `src/features/explorerleft.js` (your pieces and board: `src/look.js`);
+    don't add more elsewhere.
   - Never stop Lichess's events, except keys typed inside our own text boxes.
   - Never touch Lichess's requests, except one: the page's request to Lichess's engine
     service (`src/page-bridge.js`), answered by the app on this computer or else paced.

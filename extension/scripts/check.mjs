@@ -139,6 +139,16 @@ const studyAnnotate = `<!doctype html><body>${topnav}
   } };
   window.__oxNextChapter = () => { site.analysis.study.vm.chapterId = 'chapter2'; site.analysis.mainline = line(); };
 </script></body>`;
+// The analysis board after 1.e4, with 1...e5 in the move list: stepping
+// between the two changes the FEN box and the highlighted move together, as
+// Lichess does.
+const moving = `<!doctype html><body>${topnav}
+<main class="analyse variant-standard"><aside class="analyse__side"></aside>
+<div class="analyse__board main-board"><div class="cg-wrap orientation-white"></div></div>
+<div class="analyse__tools"><div class="ceval"></div><div class="analyse__moves areplay"><div class="tview2">
+<move p="/?" class="active"><san>e4</san></move><move p="/?WG"><san>e5</san></move></div></div></div>
+<div class="analyse__underboard"><div class="copyables"><div class="pair"><input class="copyable" value="${AFTER_E4}"></div></div></div>
+</main></body>`;
 // The explorer with its settings open (the gear), as lila draws it.
 const explorerSettings = explorerPage.replace('explorer-box sub-box', 'explorer-box sub-box explorer__config')
   .replace('<div class="data">', '<div class="config">');
@@ -147,6 +157,7 @@ const fixtures = {
   '/ox-fixture/study-set-up': studySetUp,
   '/ox-fixture/explorer-variant': explorerPage.replace('variant-standard', 'variant-crazyhouse'),
   '/ox-fixture/custom-start': customStart,
+  '/ox-fixture/moving': moving,
   '/ox-fixture/game': finishedGame,
   '/ox-fixture/explorer': explorerPage,
   // A position past the moves My games follows, in an explorer with nothing
@@ -674,6 +685,40 @@ await page.waitForTimeout(1500);
 record('custom start', await page.evaluate(() => globalThis.OX.currentLine() === null
   && !/save this line/i.test(document.querySelector('[data-ox-host=repertoire]')?.shadowRoot?.textContent || '')),
   'custom start: moves from a set-up position are not offered as a line to save');
+
+// A move on the board reaches the boxes in the next frame. The runner looked
+// only every 300 ms, so the repertoire box trailed the board by up to 300 ms
+// after each move. Each move here is made just after one of the runner's own
+// looks (<html data-ox-perf> changes then), when the next is 300 ms away.
+await open('https://lichess.org/ox-fixture/moving');
+{
+  const delays = await page.evaluate(async ([e4, e5]) => {
+    const root = document.documentElement;
+    const input = document.querySelector('.copyables input.copyable');
+    const moves = [...document.querySelectorAll('.analyse__moves move')];
+    const out = [];
+    root.setAttribute('data-ox-perf', '');
+    for (let i = 0; i < 4; i++) {
+      await new Promise(resolve => {
+        const looked = new MutationObserver(() => { looked.disconnect(); resolve(); });
+        looked.observe(root, { attributes: true, attributeFilter: ['data-ox-perf'] });
+      });
+      const to = i % 2 ? 0 : 1;
+      const fen = to ? e5 : e4;
+      const start = performance.now();
+      input.value = fen;
+      moves.forEach((move, k) => move.classList.toggle('active', k === to));
+      while (globalThis.OX.state.position?.fen !== fen && performance.now() - start < 2000) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+      out.push(Math.round(performance.now() - start));
+    }
+    root.removeAttribute('data-ox-perf');
+    return out;
+  }, [AFTER_E4, AFTER_E5]);
+  record('moving', Math.max(...delays) < 100,
+    `moving: each move reaches the boxes within a frame or two (${delays.join(', ')} ms)`);
+}
 
 await open('https://lichess.org/ox-fixture/study-set-up');
 await page.waitForTimeout(1000);

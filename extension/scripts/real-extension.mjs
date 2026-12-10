@@ -19,6 +19,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const extensionDir = join(here, '..');
@@ -28,6 +29,72 @@ const outDir = join(extensionDir, 'check-output');
 mkdirSync(outDir, { recursive: true });
 const checkNarrow = process.env.OX_CHECK_NARROW === '1';
 const version = JSON.parse(readFileSync(join(extensionDir, 'manifest.json'), 'utf8')).version;
+
+// A Lichess board as lila styles it (pieces from ---white-king… on :root,
+// the board theme in cg-board::before, coordinate colours on coords), on a
+// game page so the boxes stay away. lichess-*.svg/jpg stand for Lichess's
+// own pictures; they need not load.
+const lookPage = `<!doctype html><html><head><style>
+:root { ---white-king: url(/ox-look/lichess-wK.svg); ---black-pawn: url(/ox-look/lichess-bP.svg); }
+.is2d .king.white, .is3d .king.white { background-image: var(---white-king); }
+.is2d .pawn.black { background-image: var(---black-pawn); }
+cg-board { display: block; position: relative; width: 320px; height: 320px; }
+cg-board::before { content: ""; position: absolute; inset: 0; background-size: cover; }
+body[data-board=blue2] .is2d cg-board::before { background-image: url(/ox-look/lichess-board.jpg); }
+piece { position: absolute; width: 40px; height: 40px; background-size: cover; }
+body[data-board=blue2] coords { ---cg-ccw: #97b2c7; ---cg-ccb: #546f82; ---cg-cs: none; }
+coords .coord-light { color: var(---cg-ccb, #fff); }
+coords .coord-dark { color: var(---cg-ccw, #fff); }
+#dasher_app .piece .no-square piece { display: block; width: 30px; height: 30px; background: var(--piece-image-default) 0 0 / contain no-repeat; }
+#dasher_app .piece .no-square.active { background: rgb(1, 2, 3); }
+#dasher_app .board .list button.active { background-color: rgb(4, 5, 6); }
+#dasher_app .board .preview { display: block; width: 64px; height: 32px; }
+#dasher_app .board .preview > span { display: block; width: 100%; height: 100%; }
+</style></head><body data-board="blue2"><main class="round">
+<div class="main-board is2d"><div class="cg-wrap"><cg-container><cg-board><piece class="white king"></piece><piece class="black pawn"></piece></cg-board>
+<coords class="ranks"><coord class="coord-dark">1</coord><coord class="coord-light">2</coord></coords></cg-container></div></div>
+<div class="is3d"><piece class="white king" id="three-d"></piece></div>
+</main>
+<div class="dasher"><button id="user_tag" type="button">me</button><div id="dasher_app" class="dropdown"></div></div>
+<script>
+  // Lichess's Board and Piece set menus as lila's dasher draws them
+  // (ui/dasher/src/piece.ts, board.ts): each of Lichess's buttons has its own
+  // click handler, which marks it chosen and saves it to your Lichess account.
+  window.__lichessSaved = [];
+  window.__oxMenu = (kind, dim = 'd2') => {
+    const names = kind === 'piece' ? ['cburnett', 'merida', 'alpha'] : ['brown', 'blue3', 'green'];
+    const current = kind === 'piece' ? 'merida' : 'blue3';
+    const sub = document.createElement('div');
+    sub.className = 'sub ' + kind + ' ' + dim;
+    const list = document.createElement('div');
+    list.className = 'list';
+    for (const name of names) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.title = name;
+      if (kind === 'piece') {
+        button.className = 'no-square';
+        button.innerHTML = '<piece aria-hidden="true" style="--piece-image-default:url(/ox-look/' + name + '-wR.svg)"></piece>';
+      } else button.innerHTML = '<span class="preview"><span class="' + name + '"></span></span>';
+      button.classList.toggle('active', name === current);
+      button.addEventListener('click', () => {
+        list.querySelectorAll(':scope > button:not(.ox-look)').forEach(other => other.classList.toggle('active', other === button));
+        window.__lichessSaved.push(name);
+      });
+      list.append(button);
+    }
+    sub.append(list);
+    document.getElementById('dasher_app').replaceChildren(sub);
+  };
+</script>
+<div id="piecePreview"><div class="is2d" style="---white-king: url(/ox-look/lichess-preview-wK.svg)"><cg-board><piece class="white king" id="preview-king"></piece></cg-board></div></div>
+</body></html>`;
+const catalogue = (() => {
+  const sandbox = {};
+  vm.runInNewContext(readFileSync(join(extensionDir, 'src', 'look-catalog.js'), 'utf8'), { globalThis: sandbox });
+  return sandbox.OX_LOOK;
+})();
+const rgb = hex => `rgb(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
 
 let failures = 0;
 const record = (ok, text) => { if (!ok) failures += 1; console.log(`${ok ? '  ok  ' : '  FAIL'} ${text}`); };
@@ -86,7 +153,7 @@ const fixtureExtension = join(sandbox, 'extension');
 let context;
 try {
   mkdirSync(fixtureExtension);
-  for (const name of ['src', 'vendor', 'icons', 'manifest.json', 'settings.html', 'settings.css', 'settings.js']) {
+  for (const name of ['src', 'vendor', 'icons', 'look', 'manifest.json', 'settings.html', 'settings.css', 'settings.js']) {
     cpSync(join(extensionDir, name), join(fixtureExtension, name), { recursive: true });
   }
   for (const name of ['manifest.json', 'src/background.js', 'settings.html']) {
@@ -226,6 +293,150 @@ try {
     record(await account.getByRole('button', { name: 'Sync', exact: true }).isEnabled(),
       'settings confirms cancellation and enables Sync once the worker stops');
   }
+
+  console.log('\nYour pieces and board');
+  await context.route('https://lichess.org/ox-look', route => route.fulfill({ status: 200, contentType: 'text/html', body: lookPage }));
+  await context.route('https://lichess.org/ox-look/**', route => route.fulfill({ status: 404, body: '' }));
+  const lookTab = await context.newPage();
+  lookTab.on('pageerror', error => errors.push(`look page: ${String(error).slice(0, 200)}`));
+  await lookTab.goto('https://lichess.org/ox-look', { waitUntil: 'domcontentloaded' });
+  const lookState = () => lookTab.evaluate(async () => {
+    const image = node => getComputedStyle(node).backgroundImage;
+    const king = image(document.querySelector('.is2d piece.king'));
+    const loaded = await new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => resolve(img.naturalWidth);
+      img.onerror = () => resolve(0);
+      img.src = king.slice(5, -2);
+    });
+    return {
+      king, loaded, pawn: image(document.querySelector('.is2d piece.pawn')),
+      threeD: image(document.getElementById('three-d')),
+      board: getComputedStyle(document.querySelector('cg-board'), '::before').backgroundImage,
+      onDark: getComputedStyle(document.querySelector('.coord-dark')).color,
+      onLight: getComputedStyle(document.querySelector('.coord-light')).color,
+    };
+  });
+  const waitLook = (test, text) => lookTab.waitForFunction(test, null, { timeout: 4000 }).then(() => true, () => false)
+    .then(ok => record(ok, text));
+  const marble = catalogue.boards.find(board => board.id === 'marble');
+  let look = await lookState();
+  record(look.king.includes(`chrome-extension://${ID}/look/pieces/scroll/wK.webp`) && look.pawn.includes('/look/pieces/scroll/bP.webp'),
+    'a new install shows Scroll on Lichess\'s boards');
+  record(look.loaded === 256, `Lichess's page can load the extension's pictures (${look.loaded} px wide)`);
+  record(look.board.includes('/look/boards/marble.webp'), 'on Blue marble');
+  record(look.onDark === rgb(marble.light) && look.onLight === rgb(marble.dark),
+    `the coordinates take Blue marble's square colours (${look.onDark} on dark squares, ${look.onLight} on light ones)`);
+  record(look.threeD.includes('lichess-wK.svg'), "Lichess's 3D pieces keep their own pictures");
+  // Lichess's Piece set menu shows the set under the pointer on a small board
+  // (lila ui/dasher/src/piece.ts: its pictures set on the preview's own .is2d).
+  record((await lookTab.evaluate(() => getComputedStyle(document.getElementById('preview-king')).backgroundImage)).includes('lichess-preview-wK.svg'),
+    "the preview of a Lichess set in Lichess's Piece set menu shows that set, not yours");
+
+  const choice = (group, value) => settings.locator('label.choice', { has: settings.locator(`input[name=${group}][value=${value}]`) });
+  record(await settings.locator('input[name=pieces][value=scroll]').isChecked()
+    && await settings.locator('input[name=board][value=marble]').isChecked()
+    && await settings.locator('#look-preview img').count() === 32,
+    'settings: Scroll and Blue marble are chosen, and the preview shows all 32 pieces');
+  await choice('pieces', 'crackle').click();
+  await waitLook(() => getComputedStyle(document.querySelector('.is2d piece.king')).backgroundImage.includes('/look/pieces/crackle/wK.webp'),
+    'choosing Crackle in settings changes the open Lichess tab at once');
+  await settings.locator('input[name=board][value=marble]').focus();
+  await settings.keyboard.press('ArrowRight');
+  await waitLook(() => getComputedStyle(document.querySelector('cg-board'), '::before').backgroundImage.includes('/look/boards/slate.webp'),
+    'the boards are a keyboard radio group: an arrow key picks Slate, and the tab follows');
+  await choice('pieces', 'lichess').click();
+  await choice('board', 'lichess').click();
+  await waitLook(() => getComputedStyle(document.querySelector('.is2d piece.king')).backgroundImage.includes('lichess-wK.svg')
+    && getComputedStyle(document.querySelector('cg-board'), '::before').backgroundImage.includes('lichess-board.jpg')
+    && getComputedStyle(document.querySelector('.coord-dark')).color === 'rgb(151, 178, 199)',
+    "Lichess default brings back Lichess's own pieces, board and coordinate colours");
+  record(await settings.locator('#look-preview img').count() === 0, 'settings: the preview has no pieces of ours for Lichess default');
+  await lookTab.reload({ waitUntil: 'domcontentloaded' });
+  look = await lookState();
+  record(look.king.includes('lichess-wK.svg') && look.board.includes('lichess-board.jpg'), 'the choice holds after a reload');
+  await choice('pieces', 'scroll').click();
+  await choice('board', 'marble').click();
+  await waitLook(() => getComputedStyle(document.querySelector('.is2d piece.king')).backgroundImage.includes('/look/pieces/scroll/wK.webp'),
+    'and Scroll comes back when chosen again');
+  await settings.screenshot({ path: join(outDir, 'real-settings-look.png'), clip: await settings.locator('#look').boundingBox() });
+
+  console.log("\nYour sets and boards in Lichess's own menu");
+  const menu = () => lookTab.evaluate(() => {
+    const list = document.querySelector('#dasher_app .list');
+    const rows = [...list.children];
+    const lichessChosen = rows.find(row => !row.classList.contains('ox-look') && row.classList.contains('active'));
+    return {
+      order: rows.map(row => row.dataset.oxLook || row.title || row.className),
+      active: rows.filter(row => row.classList.contains('active')).map(row => row.dataset.oxLook || row.title),
+      lichessChosenBackground: lichessChosen ? getComputedStyle(lichessChosen).backgroundColor : '',
+      firstPicture: getComputedStyle(list.querySelector('.ox-look piece, .ox-look .preview > span') || list).backgroundImage,
+    };
+  });
+  const menuReady = count => lookTab.waitForFunction(n => document.querySelectorAll('#dasher_app .list > .ox-look').length === n,
+    count, { timeout: 3000 }).then(menu, menu);
+  const pieceIsOurs = id => lookTab.evaluate(set => getComputedStyle(document.querySelector('.is2d piece.king')).backgroundImage
+    .includes(`/look/pieces/${set}/wK.webp`), id);
+  const lichessSaved = () => lookTab.evaluate(() => window.__lichessSaved.join());
+
+  await lookTab.evaluate(() => window.__oxMenu('piece'));
+  let menuState = await menuReady(catalogue.sets.length);
+  record(menuState.order.slice(0, 11).join() === catalogue.sets.map(set => set.id).join()
+    && menuState.order[11] === 'ox-look-end' && menuState.order.slice(12).join() === 'cburnett,merida,alpha',
+    `Piece set: your eleven sets come first, then a line, then Lichess's (${menuState.order.slice(0, 2).join(', ')} … ${menuState.order.slice(-3).join(', ')})`);
+  record(menuState.firstPicture.includes(`chrome-extension://${ID}/look/pieces/scroll/wR.webp`),
+    "each of your rows shows its own pieces, the way Lichess's rows do");
+  record(menuState.active.join() === 'scroll,merida' && menuState.lichessChosenBackground !== 'rgb(1, 2, 3)',
+    "Scroll is marked chosen; Lichess's saved set is not highlighted meanwhile");
+  await lookTab.click('#dasher_app .ox-look[data-ox-look=crackle]');
+  await waitLook(() => getComputedStyle(document.querySelector('.is2d piece.king')).backgroundImage.includes('/look/pieces/crackle/wK.webp'),
+    'choosing Crackle in the menu shows it on the board at once');
+  menuState = await menu();
+  record(menuState.active.join() === 'crackle,merida' && await lichessSaved() === '',
+    "Crackle is marked chosen, and nothing reached Lichess's own handlers (your Lichess preferences stay as they are)");
+  record(await settings.locator('input[name=pieces][value=crackle]').isChecked(), 'the settings page shows the same choice');
+  await lookTab.click('#dasher_app button[title=cburnett]');
+  await waitLook(() => getComputedStyle(document.querySelector('.is2d piece.king')).backgroundImage.includes('lichess-wK.svg'),
+    "choosing one of Lichess's sets there gives Lichess's pieces back");
+  menuState = await menu();
+  record(menuState.active.join() === 'cburnett' && menuState.lichessChosenBackground === 'rgb(1, 2, 3)' && await lichessSaved() === 'cburnett',
+    "Lichess's set is marked as Lichess marks it, and Lichess saved it as always");
+  await lookTab.evaluate(() => window.__oxMenu('piece'));
+  menuState = await menuReady(catalogue.sets.length);
+  record(menuState.order.length === 15 && menuState.order[0] === 'scroll' && menuState.active.join() === 'merida',
+    'when Lichess draws the list again, your sets are back first');
+  await lookTab.click('#dasher_app .ox-look[data-ox-look=scroll]');
+  await waitLook(() => getComputedStyle(document.querySelector('.is2d piece.king')).backgroundImage.includes('/look/pieces/scroll/wK.webp'),
+    'and Scroll can be chosen there again');
+  await lookTab.evaluate(() => window.__oxMenu('piece', 'd3'));
+  await lookTab.waitForTimeout(300);
+  record((await menu()).order.join() === 'cburnett,merida,alpha', "the 3D menu lists only Lichess's sets (yours are 2D pictures)");
+  await lookTab.click('#dasher_app button[title=cburnett]');
+  await lookTab.waitForTimeout(300);
+  record(await pieceIsOurs('scroll'), "a click in the 3D menu (Lichess's separate 3D choice) leaves your 2D set as it is");
+
+  await lookTab.evaluate(() => window.__oxMenu('board'));
+  menuState = await menuReady(catalogue.boards.length);
+  record(menuState.order.slice(0, 5).join() === catalogue.boards.map(board => board.id).join()
+    && menuState.order[5] === 'ox-look-end' && menuState.order.slice(6).join() === 'brown,blue3,green',
+    "Board: your five boards come first, then a line, then Lichess's");
+  record(menuState.firstPicture.includes('/look/boards/marble.webp'), 'each shows a corner of its board');
+  record(menuState.active.join() === 'marble,blue3' && menuState.lichessChosenBackground !== 'rgb(4, 5, 6)',
+    "Blue marble is marked chosen; Lichess's saved board is not highlighted meanwhile");
+  await lookTab.click('#dasher_app .ox-look[data-ox-look=pearl]');
+  await waitLook(() => getComputedStyle(document.querySelector('cg-board'), '::before').backgroundImage.includes('/look/boards/pearl.webp'),
+    'choosing Pearl in the menu changes the board at once');
+  await lookTab.click('#dasher_app button[title=green]');
+  await waitLook(() => getComputedStyle(document.querySelector('cg-board'), '::before').backgroundImage.includes('lichess-board.jpg'),
+    "choosing one of Lichess's boards gives Lichess's board back");
+  record(await settings.locator('input[name=board][value=lichess]').isChecked()
+    && await settings.locator('input[name=pieces][value=scroll]').isChecked(), 'the settings page follows the menu');
+  await lookTab.evaluate(() => window.__oxMenu('board'));
+  await menuReady(catalogue.boards.length);
+  await lookTab.screenshot({ path: join(outDir, 'real-menu-board.png') });
+  await choice('pieces', 'scroll').click();
+  await choice('board', 'marble').click();
+  await lookTab.waitForTimeout(300);
 
   record(errors.length === 0, `no errors from the extension on any page (${errors.join(' | ') || 'none'})`);
 } finally {

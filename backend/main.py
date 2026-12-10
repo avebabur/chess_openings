@@ -325,7 +325,7 @@ def extension_build():
     chrome://extensions."""
     root = os.path.join(OPENINGS_ROOT, "extension")
     newest = 0.0
-    for folder in ("src", "vendor", "icons"):
+    for folder in ("src", "vendor", "icons", "look"):
         for dirpath, _, files in os.walk(os.path.join(root, folder)):
             for name in files:
                 newest = max(newest, os.path.getmtime(os.path.join(dirpath, name)))

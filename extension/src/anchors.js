@@ -30,6 +30,10 @@
       selector: 'main.analyse .analyse__moves',
       what: "The move list. The moves of the line on the board are read from it. Where there is no FEN box (studies) the position itself is asked of Lichess's controller (src/page-bridge.js), and worked out from these moves only if that can't be reached.",
     },
+    board: {
+      selector: 'main.analyse .cg-wrap',
+      what: 'The board. Its orientation-black class says Black is at the bottom; the runner watches it (and the move list) to see a flip or a move at once.',
+    },
     activeMove: {
       selector: 'move.active',
       what: "Inside the move list: the highlighted move. Its p attribute is Lichess's path, 2 characters per move, so each earlier move on the way has p equal to a prefix of it.",

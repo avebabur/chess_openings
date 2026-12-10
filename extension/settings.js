@@ -332,3 +332,112 @@ confirmable($('remove-token'), {
 });
 
 load();
+
+// Pieces and board: chosen here, kept in chrome.storage ("look"), and drawn on
+// Lichess by src/look.js. Open Lichess tabs change as soon as it is saved.
+(function lookPicker() {
+  const L = globalThis.OX_LOOK;
+  const store = globalThis.chrome?.storage?.local;
+  if (!L) { $('look').hidden = true; return; }
+  const LICHESS = 'lichess';
+  // The same rule as src/look.js: anything unknown means the default.
+  const valid = value => ({
+    pieces: value?.pieces === LICHESS || L.sets.some(set => set.id === value?.pieces) ? value.pieces : L.defaults.pieces,
+    board: value?.board === LICHESS || L.boards.some(board => board.id === value?.board) ? value.board : L.defaults.board,
+  });
+  let look = valid(null);
+  const pieceUrl = (set, piece) => `look/pieces/${set}/${piece}.webp`;
+  const capitalised = text => text.charAt(0).toUpperCase() + text.slice(1);
+
+  const picture = (src, size) => {
+    const img = new Image(size, size);
+    img.src = src;
+    img.alt = '';
+    img.decoding = 'async';
+    return img;
+  };
+  function option(group, value, name, note, swatch) {
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = group;
+    input.value = value;
+    input.addEventListener('change', () => { if (input.checked) choose({ [group]: value }); });
+    const title = document.createElement('span');
+    title.className = 'choice-name';
+    title.textContent = name;
+    const text = document.createElement('span');
+    text.append(title);
+    if (note) {
+      const small = document.createElement('span');
+      small.className = 'choice-note';
+      small.textContent = note;
+      text.append(small);
+    }
+    const label = document.createElement('label');
+    label.className = 'choice';
+    label.append(input, swatch, text);
+    return label;
+  }
+  function swatch(className, lichess) {
+    const node = document.createElement('span');
+    node.className = `swatch ${className}${lichess ? ' swatch-lichess' : ''}`;
+    node.setAttribute('aria-hidden', 'true');
+    return node;
+  }
+
+  for (const set of L.sets) {
+    const node = swatch('swatch-pieces');
+    node.append(picture(pieceUrl(set.id, 'wK'), 28), picture(pieceUrl(set.id, 'bN'), 28));
+    $('piece-choices').append(option('pieces', set.id, set.name, capitalised(set.material), node));
+  }
+  $('piece-choices').append(option('pieces', LICHESS, 'Lichess default', 'Lichess’s pieces', swatch('swatch-pieces', true)));
+  for (const board of L.boards) {
+    const node = swatch('swatch-board');
+    node.style.backgroundImage = `url("look/boards/${board.id}.webp")`;
+    $('board-choices').append(option('board', board.id, board.name, '', node));
+  }
+  $('board-choices').append(option('board', LICHESS, 'Lichess default', 'Lichess’s board', swatch('swatch-board', true)));
+
+  // The starting position, as it will look on Lichess.
+  const START = ['bR', 'bN', 'bB', 'bQ', 'bK', 'bB', 'bN', 'bR', ...Array(8).fill('bP'), ...Array(32).fill(null),
+    ...Array(8).fill('wP'), 'wR', 'wN', 'wB', 'wQ', 'wK', 'wB', 'wN', 'wR'];
+  const preview = $('look-preview');
+  const squares = START.map(() => preview.appendChild(document.createElement('span')));
+
+  function render() {
+    for (const input of document.querySelectorAll('#look input[type=radio]')) {
+      input.checked = input.value === look[input.name];
+    }
+    const board = L.boards.find(entry => entry.id === look.board);
+    preview.classList.toggle('lichess-board', !board);
+    preview.style.backgroundImage = board ? `url("look/boards/${board.id}.webp")` : '';
+    squares.forEach((square, i) => {
+      const piece = look.pieces === LICHESS ? null : START[i];
+      const src = piece ? pieceUrl(look.pieces, piece) : '';
+      if (square.dataset.src === src) return;
+      square.dataset.src = src;
+      square.replaceChildren(...(src ? [picture(src, 33)] : []));
+    });
+    const set = L.sets.find(entry => entry.id === look.pieces);
+    preview.setAttribute('aria-label', `Preview: ${set ? set.name : 'Lichess’s own'} pieces on ${board ? board.name : 'Lichess’s own board'}`);
+  }
+
+  async function choose(change) {
+    look = valid({ ...look, ...change });
+    render();
+    if (!store) return;
+    try {
+      await store.set({ look });
+      message('look-message', 'Saved. Open Lichess tabs show it at once.');
+    } catch (error) {
+      message('look-message', `Couldn't save it: ${error.message}`, true);
+    }
+  }
+
+  render();
+  store?.get('look').then(({ look: saved }) => { look = valid(saved); render(); }).catch(() => {});
+  // Chosen in another settings tab.
+  globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes.look) { look = valid(changes.look.newValue); render(); }
+  });
+})();

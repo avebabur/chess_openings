@@ -62,3 +62,14 @@ main.analyse .explorer-title:has(> .ox-tab) .player { display: none !important; 
   font-size: .85em; color: var(--c-primary); background: none; border: 0; cursor: pointer; }
 .ox-mine-content .ox-more:hover { background: var(--c-bg-zebra); }
 .ox-mine-content .ox-more[aria-disabled=true] { opacity: .5; cursor: wait; }
+
+/* Your sets and boards, first in Lichess's own Board and Piece set menus
+   (src/look-menu.js): drawn by Lichess's own menu styles, then a line before
+   Lichess's. While one of yours is chosen, Lichess's own choice is not
+   highlighted (it stays Lichess's saved choice underneath). */
+#dasher_app .list > .ox-look-end { display: block; flex: 0 0 100%; height: 0; margin: 4px 0; border-top: 1px solid var(--c-border); }
+#dasher_app .piece .list > .ox-look-end { margin: 0; }
+#dasher_app .board .list > button.ox-look .preview > span { background-size: 200% auto; background-position: 0 0; }
+#dasher_app .piece .list.ox-picked > .no-square.active:not(.ox-look, :hover) { background: none; color: inherit; }
+#dasher_app .piece .list.ox-picked > .no-square.active:not(.ox-look, :hover):nth-child(2n) { background: var(--c-bg-zebra); }
+#dasher_app .board .list.ox-picked > button.active:not(.ox-look) { background-color: transparent; }

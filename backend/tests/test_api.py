@@ -81,6 +81,20 @@ class ApiContractTests(unittest.TestCase):
                     os.utime(root / name, (new_build, new_build))
                     self.assertEqual(self.client.get("/api/extension/build").json(), {"build": new_build})
 
+    def test_new_piece_pictures_advance_the_extension_build(self):
+        # The piece sets and boards (extension/look/) are part of the build: a
+        # new picture makes the extension reload itself like a code change.
+        root = Path(self.temp_dir.name) / "extension"
+        (root / "look" / "pieces" / "scroll").mkdir(parents=True)
+        for name in ("manifest.json", "settings.html", "settings.js", "settings.css"):
+            (root / name).touch()
+            os.utime(root / name, (1000, 1000))
+        piece = root / "look" / "pieces" / "scroll" / "wK.webp"
+        piece.touch()
+        os.utime(piece, (2000, 2000))
+        with patch.object(self.main, "OPENINGS_ROOT", self.temp_dir.name):
+            self.assertEqual(self.client.get("/api/extension/build").json(), {"build": 2000})
+
     def test_the_same_new_line_saved_from_two_tabs_at_once_is_saved_once(self):
         # Both saves found the line's moves missing and both added them; the
         # second failed on the duplicate (a 500, "Couldn't save it").

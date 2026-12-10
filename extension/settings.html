@@ -10,9 +10,21 @@
   <main>
     <header>
       <img src="icons/icon48.png" alt="" width="40" height="40">
-      <div><h1>Openings for Lichess</h1><p>Accounts, engine connection, and your local data</p></div>
+      <div><h1>Openings for Lichess</h1><p>Pieces and board, accounts, engine connection, and your local data</p></div>
     </header>
     <p id="connection" role="status">Connecting to the local service…</p>
+    <section aria-labelledby="look-heading" id="look">
+      <h2 id="look-heading">Pieces and board</h2>
+      <p>Shown on every Lichess board, games and TV included. You can also choose them in Lichess’s own menu (your name → Piece set, Board), where they come first. “Lichess default” keeps what you chose in Lichess’s own settings.</p>
+      <div class="look">
+        <div class="look-preview" id="look-preview" role="img" aria-label="Preview of the chosen pieces and board"></div>
+        <div class="look-choices">
+          <fieldset><legend>Pieces</legend><div class="choices" id="piece-choices"></div></fieldset>
+          <fieldset><legend>Board</legend><div class="choices boards" id="board-choices"></div></fieldset>
+        </div>
+      </div>
+      <p id="look-message" role="status"></p>
+    </section>
     <section aria-labelledby="accounts-heading">
       <div class="section-head"><h2 id="accounts-heading">Game accounts</h2><button id="refresh" type="button">Refresh</button></div>
       <p>Imported Lichess and Chess.com games appear together in My games. Only standard chess is imported: Chess960 and other variants are left out.</p>
@@ -38,6 +50,7 @@
       <a id="backup" href="http://127.0.0.1:8001/api/backup" download>Download SQLite backup</a>
     </section>
   </main>
+  <script src="src/look-catalog.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

@@ -174,9 +174,13 @@ ext.runtime.onInstalled.addListener(async () => {
   const main = scripts.find(c => c.world === 'MAIN');
   const relay = scripts.find(c => c.js.includes('src/engine-relay.js'));
   const isolated = scripts.find(c => c.js.includes('src/content.js'));
+  const look = scripts.find(c => c.js.includes('src/look.js'));
   const css = scripts.flatMap(c => c.css || []);
   for (const tab of await ext.tabs.query(LICHESS_TABS)) {
     try {
+      // Your pieces and board: the new copy takes over the style the old one
+      // left, and follows the settings page again.
+      if (look) await ext.scripting.executeScript({ target: { tabId: tab.id }, files: look.js });
       if (css.length) await ext.scripting.insertCSS({ target: { tabId: tab.id }, files: css });
       if (relay) await ext.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/engine-relay.js'] });
       if (main) await ext.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', files: main.js });

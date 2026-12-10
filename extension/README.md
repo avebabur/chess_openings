@@ -14,6 +14,7 @@ Lichess starts it (after the one-time `sh extension/native/install.sh`).
 | Lichess's own engine bar, eval bar and "Practice with computer" | **Your Stockfish in Lichess** | Your Mac's Stockfish 19 serves Lichess through its external engine API with one search thread per performance core (4 on an M2). Lichess's engine settings (search time 8 s by default, lines, memory) apply. Practice answers as Lichess asks: normal Practice in about a second, Mastery mode in your search time (8 s by default; lower it in Lichess's engine settings for faster replies). `OPENINGS_PRACTICE_SECONDS` forces a fixed time. A small box under the engine bar appears only when something needs you. |
 | Under the move list, in your study chapters | **Annotate chapter** | You step through the moves with your Stockfish and press **+** where you want it deeper; the bar counts how many moves have a result ("21 of 24"), links the ones that don't yet (a result below depth 12, such as the depth-1 line Lichess keeps from a search you stepped away from at once, does not count and is shown with its depth) and the shallowest one. When every move has a result, **Annotate chapter** publishes them to the chapter, the same request as Lichess's "Analyse on your device" → Publish, and Lichess marks the moves itself: ?!, ?, ??, "X was best" with its line, the accuracy chart. Go deeper on a move later and press **Annotate again** to update the marks. It uses the results Lichess already keeps for that chapter (your engine's, or Lichess's cloud where it used it); nothing runs in the background. |
 | Left column (the WikiBook is hidden) | **Repertoire** | Saved lines for the board position appear automatically, with the current move order first. Use **Edit** to change a line's name, type, or moves. Play the new move order on the board, choose **Use board moves**, and save the changes. **Manage saved lines** searches the whole repertoire by moves or name. Each saved line can also be deleted or extended. |
+| Every Lichess board (games, TV, puzzles and the small boards too) | **Your pieces and board** | Chosen in Lichess's own menu (your name, top right → **Piece set** and **Board**), where your sets and boards come first, above a line, with Lichess's below; choosing one of Lichess's there gives Lichess's back. The extension's settings page has the same choice. Your choice is kept by the extension (Lichess's saved preferences are not touched): Scroll on Blue marble unless you change it, out of eleven sets (Scroll, Scallop, Whisper, Damask, Mono in suede; Court, Marble, Crackle, Cathedral, Imperial, Pearl in stone) and five boards (Blue marble, Slate, Crackle, Imperial, Pearl), or Lichess default for either. A change shows at once in open Lichess tabs. Lichess's highlights (last move, check, selected square, move dots) stay on top, and the coordinates take the board's own square colours. Only 2D boards: Lichess's 3D sets keep their own pieces. |
 | Left column, under the repertoire | **Opening explorer** | Lichess's explorer moved from the right column (which keeps the engine and moves). Its **My games** tab replaces Lichess's Player tab (on variant boards, where My games has nothing, Lichess's Player tab stays): your chess.com and Lichess games as one history, newest first; it shows the side at the bottom of the board, and **As white ⇄** switches. Results are green for a win and red for a loss. **Sync games** brings in your newest games from every account. Opening a game: a Lichess game opens on its own Lichess page, a chess.com game on the analysis board, turned to your side, with its players and result filled in if you save it to a study with Lichess's Study button. |
 
 These run on the analysis board, your games and studies (interactive lessons excluded). No
@@ -39,9 +40,10 @@ links lead out of Lichess.
 ## Nothing shows while you play
 
 - The features only run on analysis pages: the analysis board, finished games and studies.
-  A game page (one you play or watch, Lichess TV included) never shows anything of the
-  extension, and neither does the analysis board of a game still in progress (its forecast
-  board). Other tabs are left as they are.
+  A game page (one you play or watch, Lichess TV included) shows none of the extension's
+  boxes, and neither does the analysis board of a game still in progress (its forecast
+  board). Only your pieces and board are there (choose Lichess default on the settings page
+  to keep Lichess's own). Other tabs are left as they are.
 - If the app stops unexpectedly while Lichess is open, the extension starts it again within
   half a minute, and the boxes and Lichess's engine bar recover by themselves.
 
@@ -86,7 +88,8 @@ prints what's showing. To fix, hand an agent `extension/REPAIR.md`.
 - `src/core.js`: page detection, placing features, health reports.
 - `src/page.css`: the few styles applied to Lichess's own page (hidden WikiBook, explorer in the left column).
 - `src/styles.js`: the styles of the added boxes (inside their shadow roots).
-- `settings.html`: the page the toolbar icon opens (accounts, engine token, backup).
+- `settings.html`: the page the toolbar icon opens (pieces and board, accounts, engine token, backup).
+- `src/look.js`: your pieces and board on Lichess's boards (one style, set before Lichess draws). `src/look-menu.js` puts them into Lichess's own Board and Piece set menus. `src/look-catalog.js` lists the sets and boards; `look/` has the pictures (256 px WebP pieces, 1600 px WebP boards). Both are made by `scripts/make-look.py` from the renders in `../chess-sets/`; `scripts/look-test.mjs` checks them.
 - `src/annotate-core.js`: Annotate chapter's logic (Lichess's thresholds for ?!/?/??, the document its Publish takes); tested by `scripts/annotate-test.mjs`. `src/features/annotate.js` is its bar.
 - `src/repertoire-index.js`: the repertoire looked up by position (transpositions); tested by `scripts/repertoire-test.mjs`.
 - `src/features/*.js`: one file per feature.

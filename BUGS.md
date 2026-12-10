@@ -36,6 +36,8 @@ you find the test or write one.
 
 | Date | Area | Sev | Bug | Found by | Test |
 |---|---|---|---|---|---|
+| 2026-12-10 | layout | low | With one of your piece sets chosen, the small board Lichess shows when you point at one of its own sets in its Piece set menu showed your pieces instead of that set: the extension's piece pictures were `!important` and beat the ones Lichess sets on the preview itself. Found before release | reading lila `ui/dasher/src/piece.ts` | `real-extension.mjs`, `look-test.mjs` |
+| 2026-12-10 | repertoire | low | The repertoire box and My games trailed the board after every move by up to 300 ms (9–301 ms, mostly 230–300 measured on the analysis board): the runner only looked every 300 ms. It now watches the move list and the board's orientation and looks in the next frame: 12–26 ms | measured in real Chrome | `check.mjs` (moving fixture) |
 | 2026-11-26 | repertoire | low | Manage saved lines: searching "caro kann" found 0 of 137 lines although 50 are named "Caro-Kann…" (also "kings indian", "reti", "3...Bb4"); the search compared raw lowercase text. It now ignores hyphens, apostrophes, accents and punctuation | real Chrome | `repertoire-test.mjs` |
 | 2026-11-26 | repertoire | low | Lines that share their first ten moves had identical rows (three "1. e4 e5 2. Nc3 Nf6 3. f4 Nc6 4. fxe5 Nxe5 5. d4 Nc6 …" Vienna Gambit rows with the same name), so Edit and Delete could not be told apart. Such rows now show the moves where each line parts from the others | real Chrome | `repertoire-test.mjs` |
 | 2026-11-26 | repertoire | low | The Extend button cut a long line name in the middle of an emoji (half of a UTF-16 pair showed as a broken character) | code review | `repertoire-test.mjs` |

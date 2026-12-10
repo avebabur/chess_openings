@@ -129,6 +129,25 @@ log above for a blink.
    show nothing of the extension either; for a game against the computer Lichess sends you
    back to the game page.
 
+**Speed, measured.** Frame times come from `requestAnimationFrame` deltas while stepping
+with `site.analysis.jumpToMain(i)` every 120–300 ms (a 60 Hz screen: 16.7 ms is a frame,
+over 20 ms a skipped one); long frames, with the script that caused them, from a
+`PerformanceObserver` on `long-animation-frame`. What the extension's runner itself costs:
+set `<html data-ox-perf>` and it adds up its own time and writes it back as
+`{ ticks, ms, maxMs }` (remove the attribute to stop and reset):
+
+```js
+document.documentElement.setAttribute('data-ox-perf', '');
+// … step through moves, or wait …
+JSON.parse(document.documentElement.getAttribute('data-ox-perf'))
+```
+
+Measured on 2026-12-10 (0.22.0, M2, Chrome 158): 1 ms per look on the analysis board, 1.3 ms
+in a study, three looks a second plus one per move; no frame over 18 ms while stepping.
+Compare pictures by removing `<style id="ox-look">` in the same tab (Lichess's own pieces
+and board come back) and putting it back. `performance.memory` grows when one tab loads many
+pages; measure memory in a new tab.
+
 ## Pass 3: what the user's Chrome can't show
 
 ```bash

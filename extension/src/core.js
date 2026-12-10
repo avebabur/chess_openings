@@ -8,8 +8,9 @@
 //    in progress (its forecast board).
 //  * Features only ADD elements next to Lichess's and never block its
 //    events. The few changes to Lichess's own layout (hiding the WikiBook and
-//    the explorer's Player tab, the board colours, where the explorer and the
-//    chat sit) are all in src/page.css and features/explorerleft.js.
+//    the explorer's Player tab, where the explorer and the chat sit) are all
+//    in src/page.css and features/explorerleft.js; your pieces and board are
+//    src/look.js.
 //  * A missing anchor means the feature is simply left out, never an error on
 //    the page. Any exception inside a feature removes just that feature.
 (() => {
@@ -337,10 +338,52 @@
     if (OX.retired) return;
     OX.retired = true;
     clearInterval(timer);
+    observer?.disconnect();
+    if (soon) cancelAnimationFrame(soon);
     for (const feature of features) teardown(feature.id);
   }
 
+  // A move or a flip is seen at once, not at the runner's next look 300 ms
+  // later (the boxes trailed the board by up to that much): on every move
+  // Lichess moves the highlight in its move list (or adds the move), and on a
+  // flip it changes the board's orientation class. The runner then looks in
+  // the next frame, so the boxes change together with the board. Nothing else
+  // in those two places changes while you sit on a position.
+  let soon = 0;
+  let watched = [];
+  let observer = null; // made on first use (the unit tests load this file without a page)
+  function watch() {
+    const targets = [OX.$(A.moveList.selector), OX.$(A.board.selector)];
+    if (targets.every((target, i) => target === watched[i])) return;
+    observer = observer || new MutationObserver(() => {
+      if (!soon && !OX.retired) soon = requestAnimationFrame(() => { soon = 0; tick(); });
+    });
+    observer.disconnect();
+    watched = targets;
+    const [moves, board] = targets;
+    if (moves) observer.observe(moves, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    if (board) observer.observe(board, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  // What the runner costs, for measuring (extension/TESTING.md): while
+  // <html data-ox-perf> is there, every tick's time is added up and written
+  // back into it as JSON { ticks, ms, maxMs }.
+  let perf = null;
   function tick() {
+    const root = document.documentElement;
+    if (!root?.hasAttribute('data-ox-perf')) { perf = null; return runTick(); }
+    const start = performance.now();
+    try { runTick(); } finally {
+      const ms = performance.now() - start;
+      perf = perf || { ticks: 0, ms: 0, maxMs: 0 };
+      perf.ticks += 1;
+      perf.ms += ms;
+      perf.maxMs = Math.max(perf.maxMs, ms);
+      root.setAttribute('data-ox-perf', JSON.stringify(perf));
+    }
+  }
+
+  function runTick() {
     if (OX.retired) return;
     if (OX.bridge.alive && !OX.bridge.alive()) return retire();
     const kind = OX.pageKind();
@@ -451,6 +494,7 @@
 
     recoverWhenBack();
     maybeReport(kind);
+    watch();
   }
 
   // A box that said "app isn't running" must come back by itself once it is.
