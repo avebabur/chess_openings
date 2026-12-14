@@ -149,6 +149,36 @@ const moving = `<!doctype html><body>${topnav}
 <move p="/?" class="active"><san>e4</san></move><move p="/?WG"><san>e5</san></move></div></div></div>
 <div class="analyse__underboard"><div class="copyables"><div class="pair"><input class="copyable" value="${AFTER_E4}"></div></div></div>
 </main></body>`;
+// The analysis board after 1.e4 e5 with a stand-in for Lichess's controller
+// (the fields page-bridge.js notesPath reads), for the Your notes box.
+// window.__oxGo(n) steps to the n-th move, as Lichess does.
+const AFTER_NF3 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
+const notesPage = `<!doctype html><body>${topnav}
+<main class="analyse variant-standard"><aside class="analyse__side"></aside>
+<div class="analyse__board main-board"><div class="cg-wrap orientation-white"></div></div>
+<div class="analyse__tools"><div class="ceval"></div><div class="analyse__moves areplay"><div class="tview2">
+<move p="aa"><san>e4</san></move><move p="aaaa" class="active"><san>e5</san></move><move p="aaaaaa"><san>Nf3</san></move></div></div></div>
+<div class="analyse__underboard"><div class="copyables"><div class="pair"><input class="copyable" value="${AFTER_E5}"></div></div></div>
+</main><script>
+  const nodes = [{ ply: 0, fen: '${START}' }, { ply: 1, fen: '${AFTER_E4}', uci: 'e2e4', san: 'e4' },
+    { ply: 2, fen: '${AFTER_E5}', uci: 'e7e5', san: 'e5' }, { ply: 3, fen: '${AFTER_NF3}', uci: 'g1f3', san: 'Nf3' }];
+  window.site = { analysis: { node: nodes[2], tree: { root: nodes[0] }, nodeList: nodes.slice(0, 3), mainline: nodes } };
+  window.__oxGo = n => {
+    site.analysis.node = nodes[n];
+    site.analysis.nodeList = nodes.slice(0, n + 1);
+    document.querySelector('.copyable').value = nodes[n].fen;
+    document.querySelectorAll('.tview2 move').forEach((move, i) => move.classList.toggle('active', i === n - 1));
+  };
+</script></body>`;
+// A finished game of yours at /game/<id>, which Lichess shows from White's
+// side: you (signed in as avebabur) had Black and answered 1. e4 with c5,
+// not your e5.
+const AFTER_C5 = 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+const ownGamePage = notesPage.replaceAll(AFTER_E5, AFTER_C5).replace("uci: 'e7e5', san: 'e5'", "uci: 'c7c5', san: 'c5'")
+  .replace('<san>e5</san>', '<san>c5</san>').replace('<body>', '<body data-user="avebabur">')
+  .replace('<aside class="analyse__side"></aside>', '<aside class="analyse__side"><div class="game__meta"><section class="game__meta__players">'
+    + '<div class="player color-icon is white text"><a class="user-link" href="/@/someone">someone</a></div>'
+    + '<div class="player color-icon is black text"><a class="user-link" href="/@/avebabur">avebabur</a></div></section></div></aside>');
 // The explorer with its settings open (the gear), as lila draws it.
 const explorerSettings = explorerPage.replace('explorer-box sub-box', 'explorer-box sub-box explorer__config')
   .replace('<div class="data">', '<div class="config">');
@@ -168,6 +198,8 @@ const fixtures = {
   '/ox-fixture/repertoire-delete': explorerPage.replace('<div class="ceval"></div>',
     '<div class="ceval"></div><div class="analyse__moves"><move p="aa" class="active"><san>e4</san></move></div>'),
   '/ox-fixture/pagination': explorerPage,
+  '/ox-fixture/notes': notesPage,
+  '/ox-fixture/offline': explorerPage,
   '/ox-fixture/live': `<!doctype html><body>${topnav}<main class="round"><div class="rclock rclock-bottom running"></div></main></body>`,
 };
 
@@ -188,6 +220,7 @@ let deleteAttempts = 0;
 let deleteSnapshot = null;
 let editPatch = null;
 let repertoireFetches = 0;
+const notePuts = [];
 await context.route('https://ox.invalid/**', async route => {
   const request = route.request();
   const cors = {
@@ -196,6 +229,8 @@ await context.route('https://ox.invalid/**', async route => {
     'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE',
   };
   if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+  // The app is not running: every request to it fails.
+  if (new URL(request.frame().url()).pathname === '/ox-fixture/offline') return route.abort('connectionrefused');
   if (new URL(request.frame().url()).pathname === '/ox-fixture/repertoire-delete') {
     const url = new URL(request.url());
     const headers = { ...cors, 'content-type': 'application/json' };
@@ -221,6 +256,32 @@ await context.route('https://ox.invalid/**', async route => {
       return route.fulfill({ status: 200, headers, json: {} });
     }
   }
+  if (['/ox-fixture/notes', '/game/oxGame01'].includes(new URL(request.frame().url()).pathname)) {
+    const url = new URL(request.url());
+    const headers = { ...cors, 'content-type': 'application/json' };
+    const answer = json => route.fulfill({ status: 200, headers, json });
+    if (url.pathname === '/api/repertoire/tree') {
+      const color = url.searchParams.get('color');
+      const AFTER_NC6 = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+      const steps = [[START, AFTER_E4, 'e4', 'e2e4'], [AFTER_E4, AFTER_E5, 'e5', 'e7e5'], [AFTER_E5, AFTER_NF3, 'Nf3', 'g1f3'],
+        ...(color === 'black' ? [[AFTER_NF3, AFTER_NC6, 'Nc6', 'b8c6']] : [])];
+      const root = { children: [] };
+      steps.reduce((parent, [before, after, san, uci]) => {
+        const node = { san, uci, fen_before: before, fen_after: after, label: 'main', children: [] };
+        parent.children.push(node);
+        return node;
+      }, root);
+      return answer({ color, root, branches: [{ id: color === 'white' ? 11 : 12, name: '', label: 'main',
+        moves_san: steps.map(step => step[2]).join(' ') }] });
+    }
+    if (url.pathname === '/api/notebook/notes' && request.method() === 'PUT') {
+      notePuts.push(request.postDataJSON());
+      return answer({ ok: true });
+    }
+    if (url.pathname === '/api/notebook/notes') return answer({ notes: [] });
+    if (url.pathname === '/api/notebook/studies') return answer({ studies: [], last_sync: null });
+    if (url.pathname === '/api/openings/classify') return answer({ name: 'Fixture Opening' });
+  }
   if (new URL(request.frame().url()).pathname === '/ox-fixture/pagination') {
     const url = new URL(request.url());
     const headers = { ...cors, 'content-type': 'application/json' };
@@ -237,7 +298,7 @@ await context.route('https://ox.invalid/**', async route => {
         return route.fulfill({ status: 409, headers, json: {} });
       }
       const games = Array.from({ length: offset ? 1 : 15 }, (_, i) => ({
-        id: i + offset + 1 + Number(historyChanged), user_color: 'white', white: 'White', black: 'Black', result: '1/2-1/2',
+        id: i + offset + 1 + Number(historyChanged), user_color: 'white', white: 'White', black: 'Black', result: '1/2-1/2', user_rating: 1500, opp_rating: 1400,
       }));
       return route.fulfill({ status: 200, headers, json: { games, total: 16, revision: historyChanged ? 'new' : 'old' } });
     }
@@ -262,6 +323,8 @@ await context.route('https://lichess.org/ox-fixture/**', route => {
   return route.fulfill({ status: 200, contentType: 'text/html', body: html });
 });
 
+await context.route('https://lichess.org/game/oxGame01', route => route.fulfill({ status: 200, contentType: 'text/html', body: ownGamePage }));
+
 const page = await context.newPage();
 if (process.env.OX_DEBUG) {
   page.on('pageerror', e => console.log('PAGEERROR', page.url().slice(0, 60), String(e).slice(0, 300)));
@@ -279,6 +342,14 @@ const waitSettled = () => page.waitForFunction(
 
 // The real extension also runs engine-select.js at document_start.
 await context.addInitScript({ content: read('src/engine-select.js') });
+// Your notes is drawn inside the repertoire box. Was it ever, even for one
+// tick, a card of its own beside the board (it flashed there on page load)?
+await context.addInitScript(() => {
+  window.__oxNotesOwnCard = 0;
+  new MutationObserver(() => {
+    if (document.querySelector('.analyse__side > [data-ox-host=notebook]')) window.__oxNotesOwnCard += 1;
+  }).observe(document, { childList: true, subtree: true });
+});
 
 async function open(url) {
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -516,6 +587,16 @@ record('explorer keyboard', await page.evaluate(() => document.activeElement?.ge
 await page.keyboard.press('Tab');
 record('explorer keyboard', await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Open White vs Black'),
   'explorer: Tab reaches the first game button');
+// Lichess's games table stacks the two ratings and the two names; since
+// lila draws them as <div>s its CSS stacks only those, and our spans ran
+// together on one line ("11131128 Blunderovskiminifnofifd", real Chrome).
+record('explorer', await page.evaluate(() => {
+  const row = document.querySelector('.ox-mine-content .games tbody tr');
+  const tops = selector => [...row.querySelectorAll(selector)].map(el => el.getBoundingClientRect().top);
+  const [white, black] = tops('.ox-row-action > span');
+  const [first, second] = tops('.game-rating > span');
+  return black > white && second > first;
+}), "explorer: My games shows each game's two names and two ratings one above the other");
 await page.getByRole('button', { name: 'More games' }).press('Enter');
 const retry = page.getByRole('button', { name: 'Retry loading more games' });
 await retry.waitFor({ timeout: 5000 });
@@ -559,10 +640,29 @@ await open('https://lichess.org/ox-fixture/repertoire-delete');
 const repertoire = page.locator('[data-ox-host=repertoire]');
 const savedLines = repertoire.locator('.saved-line');
 const moveOrder = line => line.locator('.line-moves');
-record('repertoire position', await savedLines.count() === 1 && await moveOrder(savedLines.first()).textContent() === '1. e4 e5 2. Nf3 Nc6',
-  'repertoire: the current position shows its saved line immediately');
+// Beside the board the box shows your moves only; the lines are under Manage
+// saved lines, those through the board's position first.
+await repertoire.getByRole('button', { name: 'Manage saved lines' }).waitFor();
+{
+  const ownCard = await page.evaluate(() => window.__oxNotesOwnCard);
+  record('notes placement', ownCard === 0 && await page.evaluate(() =>
+    !!document.querySelector('[data-ox-host=repertoire]')?.shadowRoot?.querySelector('[data-ox-host=notebook]')),
+  `notes: Your notes is inside the repertoire box from the start, never a card of its own first (${ownCard} times)`);
+}
+record('repertoire position', await savedLines.count() === 0,
+  'repertoire: the box shows the moves for the position, not a list of lines');
 await repertoire.getByRole('button', { name: 'Manage saved lines' }).click();
 const lineSearch = page.getByRole('searchbox', { name: 'Find a repertoire line' });
+// Escape in the search box: the first clears what is typed (Chrome's own),
+// on an empty box it goes back to the board position.
+await lineSearch.fill('zz');
+await lineSearch.press('Escape');
+const clearedOnly = await lineSearch.isVisible() && await lineSearch.inputValue() === '';
+await lineSearch.press('Escape');
+await repertoire.getByRole('button', { name: 'Manage saved lines' }).waitFor({ timeout: 3000 }).catch(() => {});
+record('repertoire manage', clearedOnly && await repertoire.getByRole('button', { name: 'Manage saved lines' }).isVisible(),
+  'repertoire: Escape clears the line search, and on an empty search goes back to the board position');
+await repertoire.getByRole('button', { name: 'Manage saved lines' }).click();
 await lineSearch.fill('Nf3 Nc6 e4');
 await lineSearch.press('ArrowLeft');
 const beforeRefresh = repertoireFetches;
@@ -578,7 +678,9 @@ record('repertoire filter', repertoireFetches === beforeRefresh + 2 &&
   'repertoire: a change in another tab keeps filter focus and cursor position');
 record('repertoire filter', await moveOrder(savedLines.filter({ visible: true }).first()).textContent() === '1. Nf3 Nc6 2. e4 e5',
   'repertoire: an unnamed line is searchable by its moves');
-await repertoire.getByRole('button', { name: 'Back to board position' }).click();
+await lineSearch.fill('');
+record('repertoire position', await moveOrder(savedLines.first()).textContent() === '1. e4 e5 2. Nf3 Nc6',
+  'repertoire: Manage saved lines lists the line on the board first');
 
 const setRepertoirePosition = sans => page.evaluate(moves => {
   const chess = new globalThis.OXChess();
@@ -595,15 +697,17 @@ const setRepertoirePosition = sans => page.evaluate(moves => {
   }));
   document.querySelector('.copyable').value = chess.fen();
 }, sans);
-await setRepertoirePosition(['e4', 'c5']);
-await repertoire.getByRole('heading', { name: 'Saved lines before 1… c5' }).waitFor();
-record('repertoire position', await savedLines.count() === 1 && !await savedLines.first().getByRole('button', { name: /Play the rest/ }).count(),
-  'repertoire: an unsaved continuation shows the last saved position with its own heading');
 await setRepertoirePosition(['Nf3', 'Nc6', 'e4', 'e5']);
-await repertoire.getByRole('heading', { name: 'Saved lines at this position' }).waitFor();
+await page.waitForFunction(() => document.querySelector('[data-ox-host=repertoire]').shadowRoot
+  .querySelector('.saved-line .line-moves')?.textContent === '1. Nf3 Nc6 2. e4 e5');
 record('repertoire position', await savedLines.count() === 2 && await moveOrder(savedLines.first()).textContent() === '1. Nf3 Nc6 2. e4 e5'
   && await savedLines.nth(1).getByText(/Other move order/).isVisible(),
   'repertoire: the unnamed line on the board comes before the main line that transposes');
+{
+  const names = await repertoire.locator('.saved-line [data-edit-line]').evaluateAll(buttons => buttons.map(b => b.getAttribute('aria-label')));
+  record('repertoire names', names.length === 2 && new Set(names).size === 2 && names.every(n => /\d\. /.test(n || '')),
+    `repertoire: each line's Edit button says which line it edits to a screen reader (${names.join(' | ')})`);
+}
 await savedLines.first().getByRole('button', { name: 'Delete this line' }).click();
 const confirmation = repertoire.locator('.linerow.confirm');
 record('repertoire delete', await confirmation.getByText('1. Nf3 Nc6 2. e4 e5', { exact: true }).isVisible(),
@@ -651,6 +755,99 @@ await lineEditor.getByText('was deleted', { exact: false }).waitFor({ timeout: 5
 record('repertoire edit', /deleted in another tab/.test(await lineEditor.textContent()),
   'repertoire: saving a line deleted in another tab says it was deleted');
 await lineEditor.getByRole('button', { name: 'Cancel' }).click();
+
+// Your notes: the note editor keeps what you typed when the board moves
+// (a click on another move closed it and the text was lost), and saves it
+// on the move it was opened for.
+await open('https://lichess.org/ox-fixture/notes');
+{
+  const repertoireBox = page.locator('[data-ox-host=repertoire]');
+  const writeNote = repertoireBox.getByRole('button', { name: 'Note on 1… e5' });
+  await writeNote.waitFor({ timeout: 10000 }).catch(() => {});
+  let kept = false;
+  if (await writeNote.count()) {
+    await writeNote.click();
+    const input = repertoireBox.locator('textarea.note-input');
+    await input.fill('Keep the centre');
+    await page.evaluate(() => window.__oxGo(1));
+    await page.waitForFunction(() => globalThis.OX.state.position?.fen.includes(' b '), null, { timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(1200);
+    kept = await input.count() === 1 && await input.inputValue() === 'Keep the centre';
+    if (kept) await repertoireBox.getByRole('button', { name: 'Save note' }).click();
+    await page.waitForTimeout(500);
+  }
+  const put = notePuts.at(-1);
+  record('notes editor', kept && put?.comment === 'Keep the centre' && put.uci === 'e7e5' && put.color === 'white',
+    `notes: the note editor keeps its text when the board moves and saves it on its own move (${JSON.stringify(put || null)})`);
+
+  // After Save note the keyboard is back on the button that opened the
+  // editor (it fell to the page); the editor says whose note it is and lets
+  // you choose the other colour.
+  const focusedAfterSave = await page.evaluate(() => {
+    const notes = document.querySelector('[data-ox-host=repertoire]')?.shadowRoot?.querySelector('[data-ox-host=notebook]')?.shadowRoot;
+    return notes?.activeElement?.classList.contains('head-action') || false;
+  });
+  let switched = null;
+  const again = repertoireBox.locator('.head-action');
+  if (await again.count()) {
+    await again.click();
+    await repertoireBox.getByRole('group', { name: 'Whose note' }).getByRole('button', { name: 'Black' }).click().catch(() => {});
+    await repertoireBox.locator('textarea.note-input').fill('As Black').catch(() => {});
+    await repertoireBox.getByRole('button', { name: 'Save note' }).click().catch(() => {});
+    await page.waitForTimeout(500);
+    switched = notePuts.at(-1);
+  }
+  record('notes keyboard', focusedAfterSave && switched?.color === 'black' && switched.comment === 'As Black',
+    `notes: focus returns to the note button after saving (${focusedAfterSave}), and the editor saves for the colour chosen in it (${JSON.stringify(switched)})`);
+
+  // The board flipped to Black: your Black moves come first in the box.
+  await page.evaluate(() => {
+    window.__oxGo(2);
+    document.querySelector('.cg-wrap').classList.replace('orientation-white', 'orientation-black');
+  });
+  await page.waitForTimeout(1200);
+  const order = await page.evaluate(() => [...document.querySelector('[data-ox-host=repertoire]').shadowRoot
+    .querySelectorAll('.section-head .section-title')].map(el => el.textContent));
+  const shownText = order.length ? '' : await page.evaluate(() => document.querySelector('[data-ox-host=repertoire]').shadowRoot.querySelector('.ox').innerText.replace(/\s+/g, ' ').slice(0, 120));
+  record('repertoire sides', order.join(',') === 'Black,White',
+    `repertoire: on a board flipped to Black your Black moves come first (${order.join(', ') || shownText})`);
+}
+
+// A game of yours opened at /game/<id> (shown from White's side) that you
+// played as Black: the box spoke of your White repertoire ("You left your
+// White repertoire with 3. e5") and Save this line offered White. It now
+// takes the side you played, as Your notes does.
+await open('https://lichess.org/game/oxGame01');
+{
+  const boxText = () => page.evaluate(() => document.querySelector('[data-ox-host=repertoire]')?.shadowRoot?.querySelector('.ox')?.innerText.replace(/\s+/g, ' ') || '');
+  // Out of your book at once: the warning says so, and "Not in your
+  // repertoire." under it said it a second time.
+  await page.waitForFunction(() => /You left/.test(document.querySelector('[data-ox-host=repertoire]')?.shadowRoot?.querySelector('.ox')?.innerText || ''), null, { timeout: 10000 }).catch(() => {});
+  const left = await boxText();
+  record('repertoire said once', /You left your Black repertoire with 1… c5/.test(left) && !/Not in your repertoire/.test(left),
+    `repertoire: leaving your Black repertoire is said once, by the warning (${left.slice(0, 140)})`);
+  await page.evaluate(() => window.__oxGo(1));
+  await page.waitForFunction(() => document.querySelector('[data-ox-host=repertoire]')?.shadowRoot?.querySelector('.section-head'), null, { timeout: 10000 }).catch(() => {});
+  const order = await page.evaluate(() => [...(document.querySelector('[data-ox-host=repertoire]')?.shadowRoot
+    ?.querySelectorAll('.section-head .section-title') || [])].map(el => el.textContent));
+  record('repertoire own game', order.join(',') === 'Black,White',
+    `repertoire: on your own game shown from White's side, the colour you played (Black) comes first (${order.join(', ')})`);
+}
+
+// With the app not running the repertoire box says so once: Your notes,
+// drawn inside it, said the same sentence a second time under it.
+await open('https://lichess.org/ox-fixture/offline');
+{
+  const said = await page.evaluate(() => {
+    const box = document.querySelector('[data-ox-host=repertoire]')?.shadowRoot;
+    const notes = box?.querySelector('[data-ox-host=notebook]')?.shadowRoot;
+    const shown = root => [...(root?.querySelectorAll('.offline') || [])].filter(el => el.getClientRects().length)
+      .map(el => `${root === notes ? 'notes' : 'box'}:${el.parentElement?.className || ''}:${el.textContent}`);
+    return [...shown(box), ...shown(notes)];
+  });
+  record('repertoire offline', said.length === 1,
+    `repertoire: with the app offline its message shows once, not again under Your notes (${said.length}: ${said.map(t => t.slice(0, 50)).join(' | ')})`);
+}
 
 // A long "nothing here" sentence wraps inside the explorer instead of
 // running out of it ("…of each game; this p").
@@ -759,6 +956,22 @@ if (!realLichess) {
   await context.route('https://lichess.org/analysis/pgn/e4_e5', route =>
     route.fulfill({ status: 200, contentType: 'text/html', body: explorerPage }));
 }
+// Your notes has nothing to say at the starting position with no notes (and
+// nothing while the app is offline: the box above says so): it is hidden on
+// purpose, and was reported to health-report.json as "added, but it has no
+// size on the page" (a Lichess change, for REPAIR.md) after 3 s.
+for (const [fixture, where] of [['notes', 'at the start'], ['offline', 'with the app offline']]) {
+  await open(`https://lichess.org/ox-fixture/${fixture}`);
+  await waitSettled();
+  if (fixture === 'notes') await page.evaluate(() => window.__oxGo(0));
+  await page.waitForTimeout(3500);
+  const st = await statuses();
+  const hidden = await page.evaluate(() => document.querySelector('[data-ox-host=repertoire]')?.shadowRoot
+    ?.querySelector('[data-ox-host=notebook]')?.getBoundingClientRect().height === 0);
+  record('empty notes', hidden && st.notebook === 'ok',
+    `empty notes: Your notes hidden ${where} is no Lichess change (${hidden ? 'hidden' : 'shown'}, ${st.notebook})`);
+}
+
 await open('https://lichess.org/analysis/pgn/e4_e5');
 await page.evaluate(() => {
   const host = document.querySelector('[data-ox-host=repertoire]');

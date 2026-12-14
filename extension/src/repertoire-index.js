@@ -13,13 +13,37 @@
 
   // The moves played out from the normal start: { sans, ucis, keys }, where
   // keys[n] is the position after n moves. null when a move is not legal.
-  function replay(sans) {
-    const chess = new globalThis.OXChess(START);
-    const keys = [OX.positionKey(START)];
-    const ucis = [];
-    const played = [];
+  // `from`: an earlier answer of replay(). The moves both lines share are not
+  // played again (the box replays the board's line on every move: the whole
+  // line cost 14 ms at move 72 of a long game). `from` can't be used after.
+  function replay(sans, from = null) {
+    let chess = null;
+    let keys = null;
+    let ucis = null;
+    let played = null;
+    let asked = null;
+    let start = 0;
+    const state = from && replayState.get(from);
+    if (state) {
+      replayState.delete(from);
+      let same = 0;
+      while (same < state.asked.length && same < sans.length && state.asked[same] === sans[same]) same++;
+      ({ chess } = state);
+      for (let i = state.asked.length; i > same; i--) chess.undo();
+      keys = from.keys.slice(0, same + 1);
+      ucis = from.ucis.slice(0, same);
+      played = from.sans.slice(0, same);
+      asked = state.asked.slice(0, same);
+      start = same;
+    } else {
+      chess = new globalThis.OXChess(START);
+      keys = [OX.positionKey(START)];
+      ucis = [];
+      played = [];
+      asked = [];
+    }
     try {
-      for (const san of sans) {
+      for (const san of sans.slice(start)) {
         const move = chess.move(san);
         // The move as chess.js writes it, so a line from the app and the
         // same line from Lichess's move list compare equal however each
@@ -27,10 +51,15 @@
         played.push(move.san);
         ucis.push(move.from + move.to + (move.promotion || ''));
         keys.push(OX.positionKey(chess.fen()));
+        asked.push(san);
       }
     } catch { return null; }
-    return { sans: played, ucis, keys };
+    const path = { sans: played, ucis, keys };
+    replayState.set(path, { chess, asked });
+    return path;
   }
+  // The board each answer of replay() ended on, for the next one.
+  const replayState = new WeakMap();
 
   // positions: key -> { moves: {white: Map(san -> move), black}, reached, ends }
   // through:   key -> [{ branch, at }]  (the lines passing through, `at` moves in)
@@ -112,6 +141,11 @@
     const here = index.positions.get(path.keys[at]);
     const book = sorted(here.moves[color]);
     if (!book.length) return { at, past: true, ends: here.ends.filter(b => b.color === color) };
+    // A first move other than the ones you prepared is another opening, not
+    // a line that left yours (Your notes says the same of a game: notebook-
+    // core.js gameLeft). On someone's 1. c4 the box said "You left your White
+    // repertoire with 1. c4" while Your notes said nothing.
+    if (at === 0) return null;
     return { at, past: false, san: path.sans[at], mover: at % 2 === 0 ? 'white' : 'black', book };
   }
 

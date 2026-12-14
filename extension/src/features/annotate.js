@@ -10,7 +10,12 @@
 (() => {
   const OX = globalThis.OX;
   const POLL_MS = 1500;
-  const SHOW_MISSING = 6;
+  // Under the move list, which it shares the right column with (Lichess's
+  // engine lines above, the opening explorer below): in a study the box took
+  // 133 px in four rows and left the moves 219. Two rows now: the count with
+  // the button, then the first moves still to analyse, or once there are
+  // none, the shallowest one.
+  const SHOW_MISSING = 3;
 
   const refusal = ({ status, message }) => {
     if (status === 423) return "Lichess's own server analysis of this chapter is still running. Try again when it is done.";
@@ -92,7 +97,7 @@
             button),
           state.missing.length ? OX.el('div', { class: 'dim small row' }, 'Not analysed yet: ',
             ...missing.flatMap((c, i) => (i ? [', ', c] : [c])), more > 0 ? ` and ${more} more` : '') : null,
-          state.shallowest ? OX.el('div', { class: 'dim small row' }, 'Shallowest: ',
+          !state.missing.length && state.shallowest ? OX.el('div', { class: 'dim small row' }, 'Shallowest: ',
             chip(state.shallowest.label, state.shallowest.ply, 'Go to this move to analyse it deeper (+)'),
             ` at depth ${state.shallowest.depth}`) : null,
           note ? OX.el('div', { class: `${note.cls} small row`, role: 'status', text: note.text }) : null,

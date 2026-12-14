@@ -274,8 +274,8 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'ox-api':
         try {
           const answer = await client.api(message.method, message.path, message.body);
-          if (answer.ok && ['POST', 'PATCH', 'DELETE'].includes(message.method)
-            && /^\/repertoire\/tree\/branches(?:\/\d+)?$/.test(message.path)) {
+          if (answer.ok && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(message.method)
+            && /^\/(?:repertoire\/tree\/branches(?:\/\d+)?|notebook\/(?:save|notes))$/.test(message.path)) {
             broadcast({ type: 'ox-repertoire-changed' }, tabId).catch(() => {});
           }
           noteApp(true);

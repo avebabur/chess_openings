@@ -253,7 +253,7 @@
     for (const type of ['keydown', 'keypress', 'keyup']) {
       shadowRoot.addEventListener(type, event => {
         const target = event.target;
-        if (target?.matches?.('input, select') || (event.key === ' ' && target?.closest?.('button'))) {
+        if (target?.matches?.('input, select, textarea') || (event.key === ' ' && target?.closest?.('button'))) {
           event.stopPropagation();
         }
       });
@@ -353,16 +353,28 @@
   let watched = [];
   let observer = null; // made on first use (the unit tests load this file without a page)
   function watch() {
-    const targets = [OX.$(A.moveList.selector), OX.$(A.board.selector)];
+    const targets = [OX.$(A.moveList.selector), OX.$(A.board.selector), OX.$(A.explorerBox.selector)];
     if (targets.every((target, i) => target === watched[i])) return;
-    observer = observer || new MutationObserver(() => {
-      if (!soon && !OX.retired) soon = requestAnimationFrame(() => { soon = 0; tick(); });
+    observer = observer || new MutationObserver(records => {
+      if (OX.retired) return;
+      // The explorer's tab row drawn anew: the My games tab goes back before
+      // the frame is painted (in the next frame it was missing for one).
+      if (records.some(record => record.target === watched[2])) {
+        if (soon) { cancelAnimationFrame(soon); soon = 0; }
+        tick();
+        return;
+      }
+      if (!soon) soon = requestAnimationFrame(() => { soon = 0; tick(); });
     });
     observer.disconnect();
     watched = targets;
-    const [moves, board] = targets;
+    const [moves, board, explorer] = targets;
     if (moves) observer.observe(moves, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
     if (board) observer.observe(board, { attributes: true, attributeFilter: ['class'] });
+    // Lichess draws its explorer's tab row anew when a slow position has
+    // loaded, without the My games tab: put back at once (see the observer),
+    // not at the next look up to 300 ms later (it blinked out for 80 ms).
+    if (explorer) observer.observe(explorer, { childList: true });
   }
 
   // What the runner costs, for measuring (extension/TESTING.md): while
@@ -455,15 +467,11 @@
 
     // Place every mounted host (re-inserting any Lichess's re-draw removed).
     const groups = new Map();
+    const custom = [];
     for (const feature of features) {
       const entry = run.get(feature.id);
       if (!entry?.host) continue;
-      if (feature.place.custom) {
-        // The feature positions itself (e.g. before a particular button).
-        const anchorEl = OX.$(A[feature.place.anchor].selector);
-        try { if (anchorEl) feature.place.custom(anchorEl, entry.host); } catch (error) { fail(feature, error); }
-        continue;
-      }
+      if (feature.place.custom) { custom.push([feature, entry]); continue; }
       const key = `${feature.place.anchor}|${feature.place.where}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(feature);
@@ -471,6 +479,15 @@
     for (const group of groups.values()) {
       group.sort((a, b) => a.order - b.order);
       try { placeGroup(group); } catch (error) { group.forEach(f => fail(f, error)); }
+    }
+    // Features that position themselves (before a particular button, inside
+    // another feature's box) come last, so a host made in this same tick is
+    // already on the page: Your notes was a card of its own for one tick
+    // (a third of a second on every page load) before the repertoire box
+    // it goes in was placed.
+    for (const [feature, entry] of custom) {
+      const anchorEl = OX.$(A[feature.place.anchor].selector);
+      try { if (anchorEl) feature.place.custom(anchorEl, entry.host); } catch (error) { fail(feature, error); }
     }
 
     for (const feature of features) {

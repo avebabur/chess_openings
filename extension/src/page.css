@@ -10,6 +10,10 @@ main.analyse:has([data-ox-host=repertoire]) :is(#wikibook-field, .analyse__wiki)
 main.analyse .analyse__tools:has(> section.explorer-box.ox-left) { overflow: visible !important; }
 main.analyse section.explorer-box.ox-left { position: absolute !important; z-index: 2; margin: 0 !important;
   max-height: none !important; border-radius: 15px; overflow-y: auto; scrollbar-width: thin;
+  /* Lichess fades the explorer in with "transition: .15s .3s" (every
+     property): its new place then came 0.3-0.45 s after the box above had
+     grown, and the two overlapped meanwhile. Only the fade is kept. */
+  transition-property: opacity, visibility !important;
   box-shadow: 0 2px 2px 0 rgba(0,0,0,.08), 0 3px 1px -2px rgba(0,0,0,.18), 0 1px 5px 0 rgba(0,0,0,.1); }
 .ox-explorer-space { display: block; }
 /* Lichess's chat, given the room left beside the board (explorerleft.js). */
@@ -32,6 +36,12 @@ main.analyse .explorer-title:has(> .ox-tab) .player { display: none !important; 
 .explorer-box.ox-mine .data > :not(.explorer-title):not(.ox-mine-content),
 .explorer-box.ox-mine .config > :not(.explorer-title):not(.ox-mine-content) { display: none !important; }
 .explorer-box:not(.ox-mine) .ox-mine-content { display: none !important; }
+/* Lichess shrinks its explorer to a sliver ("reduced", flex .3 against the
+   moves' 2) when ITS database has no game at the position. With My games
+   showing your games there, that left 94 px under a long move list on a
+   finished game: the tab row and the table's head, no game. Your games get
+   Lichess's normal share (flex 3) while there are any to list. */
+.explorer-box.ox-mine.reduced:has(.ox-mine-content .games) { flex: 3 1 0px; }
 .explorer-box.ox-mine .explorer-title .active { opacity: .6; }
 .explorer-box.ox-mine .explorer-title .active strong { font-weight: normal; }
 .explorer-title .ox-tab.ox-active { font-weight: bold; color: var(--c-font-clear, var(--c-font)); text-decoration: none; }
@@ -52,6 +62,11 @@ main.analyse .explorer-title:has(> .ox-tab) .player { display: none !important; 
   appearance: none; display: block; max-width: 100%; padding: 0; border: 0;
   background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
 }
+/* The two ratings and the two names, one above the other as in Lichess's own
+   games table. Lichess now stacks only its <div>s (.games td div), so our
+   spans ran together: "11131128 Blunderovskiminifnofifd". */
+.ox-mine-content .games td > span, .ox-mine-content .games .ox-row-action > span {
+  display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ox-mine-content :is(.ox-row-action, .ox-more):focus-visible { outline: 2px solid var(--c-primary); outline-offset: -1px; }
 /* white-space: Lichess keeps its own "no game found" on one line (.data.empty),
    and our longer sentences inside it ran out of the box, cut off mid-word. */

@@ -93,6 +93,44 @@ SCHEMA = """
         UNIQUE(color, moves_san)
     );
 
+    -- What you wrote about a move (notebook.py), under the position it is
+    -- played from, so any move order finds it. A move you won't play (a "?")
+    -- has a note without being in a repertoire line.
+    CREATE TABLE IF NOT EXISTS move_notes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        color TEXT NOT NULL,
+        epd_before TEXT NOT NULL,
+        uci TEXT NOT NULL,
+        san TEXT NOT NULL,
+        epd_after TEXT NOT NULL,
+        comment TEXT NOT NULL DEFAULT '',
+        nags JSON NOT NULL DEFAULT '[]',
+        shapes JSON NOT NULL DEFAULT '[]',
+        updated_at TEXT DEFAULT (datetime('now')),
+        UNIQUE(color, epd_before, uci)
+    );
+
+    -- The Lichess studies the repertoire is copied into (opening_studies.py):
+    -- one per opening family and colour ("part" 2, 3… past 64 chapters), one
+    -- chapter per variation. pgn_sha is what the chapter was last sent.
+    CREATE TABLE IF NOT EXISTS opening_studies (
+        study_id TEXT PRIMARY KEY,
+        color TEXT NOT NULL,
+        family TEXT NOT NULL,
+        part INTEGER NOT NULL DEFAULT 1,
+        name TEXT NOT NULL,
+        UNIQUE(color, family, part)
+    );
+    CREATE TABLE IF NOT EXISTS opening_chapters (
+        color TEXT NOT NULL,
+        family TEXT NOT NULL,
+        chapter TEXT NOT NULL,
+        study_id TEXT NOT NULL REFERENCES opening_studies(study_id) ON DELETE CASCADE,
+        chapter_id TEXT NOT NULL,
+        pgn_sha TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (color, family, chapter)
+    );
+
     CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT

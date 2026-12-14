@@ -138,6 +138,14 @@ test('running past the end of a prepared line is not "leaving" it', () => {
   assert.deepEqual([left.at, left.past, left.ends.map(b => b.id)], [6, true, [1]]);
 });
 
+test('a first move you have nothing for is another opening, not leaving your repertoire (as Your notes says)', () => {
+  // The White lines start 1. d4 / 1. c4: 1. e4 is another opening.
+  assert.equal(R.leftAt(index, path('e4'), 'white'), null);
+  assert.equal(R.leftAt(index, path('e4 e5 Nf3'), 'white'), null);
+  // The second move still counts.
+  assert.equal(R.leftAt(index, path('d4 e6'), 'white').at, 1);
+});
+
 test('a colour with no lines gives no warning', () => {
   assert.equal(R.leftAt(index, path('e4 e5'), 'black'), null);
 });
@@ -217,6 +225,29 @@ test('a long name is shortened without cutting a character in half', () => {
   const short = R.shorten(name, 22);
   assert.equal(short, `${'x'.repeat(20)}🐴…`);
   assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(short), 'a lone surrogate');
+});
+
+// The repertoire box replays the board's line on every move: the whole line
+// (14 ms at move 72 of a long game, on every step). With the previous answer
+// it plays only the moves that differ, and answers the same.
+test('a line replayed from the previous one plays only the moves that differ, with the same answer', () => {
+  const game = 'e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5 Be3 cxd4 Nxd4 Ne7 O-O Nbc6 c3 Ng6 f4 Be7'.split(' ');
+  const moves = [];
+  const real = OXChess.prototype.move;
+  OXChess.prototype.move = function (...args) { moves.push(args[0]); return real.apply(this, args); };
+  try {
+    let previous = R.replay(game.slice(0, 18));
+    for (const [sans, most] of [[game.slice(0, 19), 1], [game, 1], [game.slice(0, 15), 0],
+      [[...game.slice(0, 15), 'Ng6'], 1], [game.slice(0, 2), 0], [['d4'], 1], [[], 0]]) {
+      moves.length = 0;
+      const next = R.replay(sans, previous);
+      assert.ok(moves.length <= most, `${sans.length} plies: ${moves.length} moves played`);
+      assert.deepEqual(JSON.parse(JSON.stringify(next)), JSON.parse(JSON.stringify(R.replay(sans))), `${sans.length} plies`);
+      previous = next;
+    }
+    assert.equal(R.replay(['e4', 'e4'], previous), null, 'an impossible line');
+    assert.deepEqual(R.replay(['e4'], null).sans, ['e4'], 'and from nothing, as before');
+  } finally { OXChess.prototype.move = real; }
 });
 
 console.log(process.exitCode ? '\nSomething failed.' : `\nAll ${passed} repertoire checks passed.`);

@@ -72,7 +72,7 @@ function page({ refuse = () => false, status = () => 200, storage = new Map(), s
   if (chrome) vm.runInContext(relaySource, vm.createContext({ chrome, document, CustomEvent, JSON, Map, Boolean, globalThis: {} }), { filename: 'src/engine-relay.js' });
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   return {
-    sent, storage, window, settle, asks,
+    sent, storage, window, settle, asks, document,
     ask(url = ANALYSE, init = { method: 'post', body: '{}' }) {
       const state = { done: false, error: null, value: null };
       window.fetch(url, init).then(value => { state.done = true; state.value = value; }, error => { state.done = true; state.error = error; });
@@ -518,6 +518,48 @@ await test('put in again after an update, it wraps Lichess\'s fetch only once', 
   });
   vm.runInContext(source, context);
   assert.equal(p.window.__oxPageFetch, native);
+});
+
+// Not about the engine, but the same page script: what Your notes reads of
+// the moves (notesPath). The symbols Lichess's computer analysis adds (?!, ?,
+// ?? with "Inaccuracy. Bxf3 was best.") are marked comp: they were read as
+// your own notes ("Not saved") and Save to repertoire would have saved them
+// and cut your line before the move.
+await test('notesPath leaves out the computer analysis: its comments and its symbols', async () => {
+  const root = { fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' };
+  const nodes = [root,
+    { ply: 1, san: 'e4', uci: 'e2e4', fen: 'f1', glyphs: [{ id: 1, symbol: '!' }], comments: [{ by: { id: 'me' }, text: 'mine' }] },
+    { ply: 2, san: 'Bh5', uci: 'g4h5', fen: 'f2', glyphs: [{ id: 6, symbol: '?!', comp: true }],
+      comments: [{ by: 'lichess', text: 'Inaccuracy. Bxf3 was best.' }] }];
+  const p = page({ site: { analysis: { nodeList: nodes, tree: { root }, mainline: nodes } } });
+  p.document.dispatchEvent(new CustomEvent('ox-lichess', { detail: JSON.stringify({ name: 'notesPath' }) }));
+  const read = JSON.parse(p.document.documentElement.getAttribute('data-ox-value'));
+  assert.deepEqual(read.nodes.map(node => [node.comment, node.nags]), [['mine', [1]], ['', []]]);
+});
+
+// Show arrows (Your notes) draws your saved arrows as Lichess draws its
+// engine arrows. With the engine running, Lichess redraws its own arrows on
+// every new depth (lila ctrl.setAutoShapes) and yours were gone in under
+// 300 ms. They now stay on top of Lichess's until the board moves.
+await test('Show arrows stays while the engine redraws its arrows, and goes at the next move', async () => {
+  let drawn = [];
+  const ground = { setAutoShapes(list) { drawn = JSON.parse(JSON.stringify(list)); } };
+  const ctrl = { path: 'aa', chessground: ground };
+  const p = page({ site: { analysis: ctrl } });
+  const send = (name, ...args) => p.document.dispatchEvent(new CustomEvent('ox-lichess', { detail: JSON.stringify({ name, args }) }));
+  send('showShapes', [{ orig: 'c5', dest: 'd4', brush: 'green' }]);
+  assert.equal(p.document.documentElement.getAttribute('data-ox-result'), '1');
+  assert.deepEqual(drawn.map(s => s.orig + s.dest), ['c5d4']);
+  // The engine reaches a new depth: Lichess draws its best move.
+  ctrl.chessground.setAutoShapes([{ orig: 'e2', dest: 'e4', brush: 'paleBlue' }]);
+  assert.deepEqual(drawn.map(s => s.orig + s.dest), ['e2e4', 'c5d4'], 'yours stay beside the engine arrow');
+  // The board moves on: yours go.
+  ctrl.path = 'aabb';
+  ctrl.chessground.setAutoShapes([{ orig: 'g1', dest: 'f3', brush: 'paleBlue' }]);
+  assert.deepEqual(drawn.map(s => s.orig + s.dest), ['g1f3']);
+  ctrl.path = 'aa';
+  ctrl.chessground.setAutoShapes([]);
+  assert.deepEqual(drawn, [], 'and do not come back when you step back');
 });
 
 console.log(process.exitCode ? '\nFAILED' : `\nAll ${passed} engine-pacing tests passed.`);

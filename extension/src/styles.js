@@ -30,7 +30,7 @@
 .ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 a { color: var(--c-primary, #1b78d0); text-decoration: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-.ox button:focus-visible, .ox input:focus-visible, .ox select:focus-visible {
+.ox button:focus-visible, .ox input:focus-visible, .ox select:focus-visible, .ox textarea:focus-visible, .ox a:focus-visible {
   outline: 2px solid var(--c-primary, #1b78d0); outline-offset: 1px;
 }
 
@@ -38,8 +38,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .ox.card {
   box-sizing: border-box; border: 0; border-radius: 15px; margin-top: 12px; padding: 12px 16px 14px;
   box-shadow: 0 2px 2px 0 rgba(0,0,0,.08), 0 3px 1px -2px rgba(0,0,0,.18), 0 1px 5px 0 rgba(0,0,0,.1);
-  max-height: var(--ox-max, none); overflow-y: auto; scrollbar-width: thin;
+  max-height: var(--ox-max, none); min-height: var(--ox-fill, 0); overflow-y: auto; scrollbar-width: thin;
 }
+
+/* Annotate chapter sits in Lichess's right column between the moves and the
+   explorer, which are flush there: a slim band, not a floating card. */
+.ox.card.annotate { margin: 0; border-radius: 0; box-shadow: none; border-top: 1px solid var(--c-border, #d9d9d9); padding: 7px 12px 8px; }
+.ox.card.annotate .row { margin-top: 3px; }
+.ox.card.annotate .btn { padding-top: 5px; padding-bottom: 5px; }
 
 /* ---- Buttons, as Lichess's .button / .button-empty ---- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 12px; border-radius: 15px;
@@ -70,6 +76,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .rep .section-head { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
 .rep .section-title { font-weight: 600; color: var(--c-font-clear, inherit); }
 .rep .manage-lines + :is(.section, .banner) { margin-top: 8px; }
+/* Beside the board, Manage saved lines sits at the right of the first side's
+   heading instead of taking a row of its own: the column is short when
+   Lichess's opening explorer or a study's chapters share it. */
+.rep .manage-lines:has(+ .section > .section-head) { float: right; margin: 1px 0 0 8px; font-size: 12.5px; line-height: 22px; }
+.rep .manage-lines:has(+ .section > .section-head) + .section { margin-top: 0; }
 .dot { width: 11px; height: 11px; border-radius: 50%; flex: 0 0 auto; box-sizing: border-box; border: 1px solid var(--c-font-dim, #787878); }
 .dot.white { background: #f2f2f2; }
 .dot.black { background: #222; }
@@ -84,6 +95,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   background: color-mix(in srgb, var(--c-bad, #c33) 16%, transparent); }
 .rep .banner-icon { color: var(--c-bad, #c33); display: inline-flex; align-items: center; margin-top: 2px; }
 .rep .lines { max-height: 220px; overflow-y: auto; scrollbar-width: thin; }
+/* Managing lines: one scroll (the box's), with Back to board position and
+   the search staying at its top. */
+.rep.managing .lines { max-height: none; overflow: visible; }
+.rep.managing .manage-lines { position: sticky; top: -12px; z-index: 2; margin: -12px -16px 0; padding: 12px 16px 0; background: var(--c-bg-box, #fff); }
+.rep.managing .manage-lines + .section { margin-top: 0; }
+.rep.managing .line-search-row { position: sticky; top: 19px; z-index: 1; margin: 0 -16px; padding: 8px 16px 6px; background: var(--c-bg-box, #fff); }
+.rep.focus-view [data-ox-host=notebook] { display: none; }
 .rep .line-search-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .rep .line-search, .saveform input, .saveform select {
   box-sizing: border-box; min-width: 0; flex: 1; padding: 5px 8px; font: inherit; color: var(--c-font-clear, inherit);
@@ -109,6 +127,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .rep .linerow.confirm .btn { padding: 4px 10px; }
 .rep .section + .ok { margin-top: 8px; }
 .rep .footer .btns { margin-top: 12px; }
+.rep .footer .btns + .btns { margin-top: 6px; }
+.rep .btns.one-row { flex-wrap: nowrap; }
+.rep .btns.one-row > .btn { flex: 0 0 auto; }
+.rep .btns.one-row > .btn:not(.primary) { flex: 0 1 auto; min-width: 0; }
+.rep .btns.one-row > .btn:not(.primary) { white-space: normal; text-align: left; line-height: 1.25; padding-top: 4px; padding-bottom: 4px; }
+.rep .btn-text { min-width: 0; overflow-wrap: anywhere; }
 .rep .saveform { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--c-border, #d9d9d9); }
 .rep .saveform .moves { font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .rep .saveform .btns { margin-top: 2px; }
@@ -119,5 +143,44 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .rep .seg { display: flex; border: 1px solid var(--c-border, #d9d9d9); border-radius: 6px; overflow: hidden; }
 .rep .seg button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 5px; }
 .rep .seg button.active { background: var(--c-bg-zebra2, rgba(127,127,127,.2)); color: var(--c-font-clear, inherit); font-weight: 600; }
+
+/* ---- Your notes ---- */
+.notebook { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--c-border, #d9d9d9); }
+/* Inside the repertoire box: level with the box's own rows, not indented by a
+   second box's padding. */
+:host(:not(.ox-own-card)) .notebook { padding: 10px 0 2px; background: transparent; }
+:host(.ox-own-card) .notebook { margin-top: 12px; padding: 12px 16px 14px; border: 0; border-radius: 15px;
+  box-shadow: 0 2px 2px 0 rgba(0,0,0,.08), 0 3px 1px -2px rgba(0,0,0,.18), 0 1px 5px 0 rgba(0,0,0,.1); }
+.notebook[hidden], :host(:not(.ox-own-card)) .notebook.offline-only { display: none; }
+.notebook .section-head { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
+.notebook .head-action { margin-left: auto; }
+.notebook .note-move-label { color: var(--c-font-clear, inherit); }
+.notebook .section-title { font-weight: 600; color: var(--c-font-clear, inherit); }
+.notebook .game-left { padding: 7px 10px; border-radius: 8px; margin-bottom: 8px;
+  background: color-mix(in srgb, var(--c-primary, #1b78d0) 14%, transparent); }
+.notebook .note-row { display: flex; flex-direction: column; gap: 3px; }
+.notebook .note-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--c-font-clear, inherit); }
+.notebook .row-links { display: flex; gap: 12px; }
+.notebook .tag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 9px; color: #fff;
+  background: var(--c-brag, #d85000); }
+.notebook .note-move { align-items: flex-start; }
+.notebook .note-move .note-text { flex: 1; min-width: 0; }
+.notebook .tile { flex: 0 0 auto; padding: 2px 9px; border-radius: 6px; font-weight: 700;
+  background: var(--c-bg-zebra2, rgba(127,127,127,.2)); }
+.notebook .note-editor { display: flex; flex-direction: column; gap: 6px; }
+.notebook .note-input { box-sizing: border-box; width: 100%; resize: vertical; padding: 6px 8px; font: inherit;
+  color: var(--c-font-clear, inherit); background: var(--c-bg-input, var(--c-bg-zebra, transparent));
+  border: 1px solid var(--c-border, #d9d9d9); border-radius: 6px; }
+.notebook .editor-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.notebook .colors { display: flex; border: 1px solid var(--c-border, #d9d9d9); border-radius: 6px; overflow: hidden; }
+.notebook .colors button { display: flex; align-items: center; gap: 5px; padding: 2px 9px; }
+.notebook .colors button.active { background: var(--c-bg-zebra2, rgba(127,127,127,.2)); color: var(--c-font-clear, inherit); font-weight: 600; }
+.notebook .colors button:focus-visible { outline-offset: -2px; }
+.notebook .symbols { display: flex; gap: 4px; }
+.notebook .symbol { min-width: 30px; padding: 3px 6px; border-radius: 6px; font-weight: 700;
+  background: var(--c-bg-zebra, rgba(127,127,127,.1)); }
+.notebook .symbol.on { background: var(--c-primary, #1b78d0); color: #fff; }
+.notebook .footer { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--c-border, #d9d9d9); }
+.notebook .btns + .small { margin-top: 6px; }
 `;
 })();

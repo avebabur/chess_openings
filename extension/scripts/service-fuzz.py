@@ -107,6 +107,33 @@ def bad_input():
         ("POST", "/extension/health", {"page_kind": "analyse", "features": [1]}),
         ("POST", "/extension/health", {"page_kind": "analyse", "url": "https://lichess.org/" + "a" * 3000,
                                        "features": {"a": "not a dict", "b": {"status": "missing", "missing_anchors": "x"}}}),
+        # Your notes (notebook.py). Nothing here may reach Lichess: the copy
+        # has no token and the service runs with OPENINGS_NO_STUDY_SYNC.
+        ("GET", "/notebook/notes?color=green"),
+        ("PUT", "/notebook/notes", {"color": "white", "fen_before": "garbage garbage", "uci": "e2e4"}),
+        ("PUT", "/notebook/notes", {"color": "white", "fen_before": START, "uci": "e2e5"}),
+        ("PUT", "/notebook/notes", {"color": "white", "fen_before": START, "uci": "zzzz"}),
+        ("PUT", "/notebook/notes", {"color": "white", "fen_before": "8/8/8/8/8/8/8/8 w - - 0 1", "uci": "e2e4"}),
+        ("PUT", "/notebook/notes", {"color": "white", "fen_before": START, "uci": "e2e4", "nags": ["x"]}),
+        ("PUT", "/notebook/notes", {"color": "white", "fen_before": START, "uci": "e2e4", "nags": [-1, 999, 2**63]}),
+        ("PUT", "/notebook/notes", {"color": "white", "fen_before": START, "uci": "e2e4",
+                                    "shapes": [{"orig": "z9", "brush": "pink"}, {"orig": "e4", "dest": "e4", "brush": "red"}]}),
+        ("PUT", "/notebook/notes", {"color": "white", "fen_before": START, "uci": "e2e4", "comment": "x" * 4001}),
+        ("PUT", "/notebook/notes", {"color": "white", "fen_before": START, "uci": "e2e4", "shapes": [1, 2]}),
+        ("POST", "/notebook/save", {"color": "white", "moves_san": "e4 e5 Ke3"}),
+        ("POST", "/notebook/save", {"color": "white", "moves_san": "   "}),
+        ("POST", "/notebook/save", {"color": "white", "moves_san": "e4", "notes": [{"ply": 0}]}),
+        ("POST", "/notebook/save", {"color": "white", "moves_san": "e4", "notes": [{"ply": 401}]}),
+        ("POST", "/notebook/save", {"color": "white", "moves_san": "e4", "notes": [{"ply": 5, "comment": "past the line"}]}),
+        ("POST", "/notebook/save", {"color": "white", "moves_san": " ".join(["Nf3 Nf6 Ng1 Ng8"] * 100 + ["e4", "e5"]),
+                                    "notes": [{"ply": 1, "comment": "too long"}]}),
+        ("POST", "/notebook/save", {"color": "white", "moves_san": "e4", "name": "x" * 121}),
+        ("POST", "/notebook/annotate-pgn", {"color": "white", "pgn": "not a pgn at all {"}),
+        ("POST", "/notebook/annotate-pgn", {"color": "white", "pgn": '[FEN "8/8/8/8/8/8/8/8 w - - 0 1"]\n\n*'}),
+        ("POST", "/notebook/annotate-pgn", {"color": "white", "pgn": '[Variant "Crazyhouse"]\n\n1. e4 d5 2. exd5 Qxd5 3. P@e4 *'}),
+        ("POST", "/notebook/annotate-pgn", {"color": "white", "pgn": "1. e4 e5 2. Ke3 *"}),
+        ("POST", "/notebook/annotate-pgn", {"color": "white", "pgn": "1. e4 (1. d4 d5 (1... Nf6)) e5 { [%clk 0:01:00] [%cal Ge2e4] } *"}),
+        ("POST", "/notebook/annotate-pgn", {"color": "white", "pgn": ""}),
         ("GET", "/nope"),
     ]
     failed = []
@@ -234,7 +261,7 @@ def main():
             original.close()
         log_path = os.path.join(folder, "service.log")
         env = {**os.environ, "CHESS_DB_PATH": db_path, "OPENINGS_LICHESS_ENGINE": "0",
-               "OPENINGS_DISABLE_EXTERNAL_NETWORK": "1",
+               "OPENINGS_DISABLE_EXTERNAL_NETWORK": "1", "OPENINGS_NO_STUDY_SYNC": "1",
                "OPENINGS_EXTENSION_HEALTH_PATH": os.path.join(folder, "health.json")}
         env.pop("OPENINGS_IDLE_EXIT_SECONDS", None)
         with open(log_path, "w") as log:

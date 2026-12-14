@@ -8,7 +8,70 @@
 // "ox-lichess-reply" event). Only these actions are allowed.
 (() => {
   const ALLOWED = new Set(['playUci', 'playUciList', 'jumpToMain', 'userJump', 'flip', 'restartCeval', 'position',
-    'annotationData', 'publishAnalysis']);
+    'annotationData', 'publishAnalysis', 'notesPath', 'showShapes']);
+  const BRUSHES = new Set(['green', 'red', 'blue', 'yellow']);
+
+  // What you wrote on each move from the start to the move on the board (lila
+  // analyse/src/ctrl.ts nodeList; a study node's comments, glyphs and shapes),
+  // and the moves of the main line, for the Your notes box (features/notebook.js).
+  // Lichess's own computer analysis (its comments, "Inaccuracy. Nf3 was
+  // best.", and its symbols) is left out.
+  function notesPath(ctrl) {
+    const list = Array.isArray(ctrl.nodeList) ? ctrl.nodeList : [];
+    const text = node => (Array.isArray(node.comments) ? node.comments : [])
+      .filter(c => c && typeof c.text === 'string' && !(c.by === 'lichess' || (c.by && c.by.id === 'lichess')))
+      .map(c => c.text.trim()).filter(Boolean).join('\n');
+    const study = ctrl.study;
+    return {
+      start: ctrl.tree && ctrl.tree.root && ctrl.tree.root.fen,
+      study: study ? {
+        studyId: study.data && study.data.id,
+        chapterId: (study.vm && study.vm.chapterId) || (study.data && study.data.chapter && study.data.chapter.id),
+        canContribute: !!(study.members && study.members.canContribute && study.members.canContribute()),
+      } : null,
+      nodes: list.slice(1).map(node => ({
+        ply: node.ply, san: node.san || null, uci: node.uci || null, fen: node.fen,
+        comment: text(node),
+        // The symbols of Lichess's computer analysis (?!, ?, ?? beside its
+        // "Inaccuracy." comments) are marked comp: not yours either.
+        nags: (Array.isArray(node.glyphs) ? node.glyphs : []).filter(g => g && !g.comp).map(g => g.id).filter(id => Number.isInteger(id)),
+        shapes: (Array.isArray(node.shapes) ? node.shapes : [])
+          .filter(s => s && typeof s.orig === 'string' && BRUSHES.has(s.brush))
+          .map(s => (s.dest && s.dest !== s.orig ? { orig: s.orig, dest: s.dest, brush: s.brush } : { orig: s.orig, brush: s.brush })),
+      })),
+      mainline: (Array.isArray(ctrl.mainline) ? ctrl.mainline : []).slice(1).map(node => node.san || null),
+    };
+  }
+
+  // Your saved arrows and squares on the board, as Lichess draws its own
+  // engine arrows (chessground autoShapes), until the board moves. Lichess
+  // redraws its auto shapes on every new engine depth (lila analyse ctrl.ts
+  // setAutoShapes), which wiped yours within 300 ms while the engine ran: so
+  // the board's setAutoShapes adds yours to Lichess's for as long as the
+  // board stays on the position they were shown on. The pinned shapes live on
+  // window, so a newer copy of this script (extension update) shares them.
+  function showShapes(ctrl, shapes) {
+    const ground = ctrl.chessground;
+    if (!ground || typeof ground.setAutoShapes !== 'function' || !Array.isArray(shapes)) return false;
+    if (!ground.__oxDraw) {
+      const draw = ground.setAutoShapes.bind(ground);
+      ground.__oxDraw = draw;
+      ground.setAutoShapes = list => {
+        const pin = window.__oxPinnedShapes;
+        const now = window.site && window.site.analysis;
+        const keep = pin && pin.ground === ground && now && now.path === pin.path;
+        if (pin && !keep) window.__oxPinnedShapes = null;
+        return draw([...(Array.isArray(list) ? list : []), ...(keep ? pin.shapes : [])]);
+      };
+    }
+    window.__oxPinnedShapes = { ground, path: ctrl.path, shapes: shapes
+      .filter(s => s && typeof s.orig === 'string' && BRUSHES.has(s.brush))
+      .map(s => (s.dest ? { orig: s.orig, dest: s.dest, brush: s.brush } : { orig: s.orig, brush: s.brush })) };
+    // Lichess's own arrows again (through the wrapper, with yours added).
+    if (typeof ctrl.setAutoShapes === 'function') ctrl.setAutoShapes();
+    else ground.setAutoShapes([]);
+    return true;
+  }
   const isNum = value => typeof value === 'number' && Number.isFinite(value);
 
   // A study chapter's main line with the result Lichess holds for each
@@ -77,6 +140,11 @@
             document.documentElement.setAttribute('data-ox-value', JSON.stringify(data));
             ok = true;
           }
+        } else if (name === 'notesPath') {
+          document.documentElement.setAttribute('data-ox-value', JSON.stringify(notesPath(ctrl)));
+          ok = true;
+        } else if (name === 'showShapes') {
+          ok = showShapes(ctrl, args && args[0]);
         } else if (name === 'publishAnalysis') {
           const analysis = args && args[0];
           if (ctrl.study && /^\/study\//.test(location.pathname) && analysis && typeof analysis === 'object') {

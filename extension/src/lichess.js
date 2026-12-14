@@ -45,6 +45,20 @@
         return Array.isArray(value?.nodes) ? value : null;
       } catch { return null; }
     },
+    // What is written on each move up to the board's (page-bridge.js
+    // notesPath): { start, study, nodes, mainline }, or null.
+    notesPath() {
+      const root = document.documentElement;
+      root.removeAttribute('data-ox-value');
+      if (!command('notesPath')) return null;
+      try {
+        const value = JSON.parse(root.getAttribute('data-ox-value'));
+        root.removeAttribute('data-ox-value');
+        return Array.isArray(value?.nodes) ? value : null;
+      } catch { return null; }
+    },
+    // Your saved arrows and squares on the board until the next move.
+    showShapes: shapes => command('showShapes', shapes),
     // Publishes an analysis to the study chapter (Lichess's own Publish).
     // Resolves to { status, message }; status 0 when it could not be sent.
     publishAnalysis(analysis) {

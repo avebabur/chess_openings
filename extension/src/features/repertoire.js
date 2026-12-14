@@ -39,13 +39,27 @@
     invalidate();
     OX.emit('repertoireChanged');
   });
+  // A change made in this tab by another box (Your notes' Save to repertoire).
+  OX.repertoireChanged = () => {
+    invalidate();
+    OX.emit('repertoireChanged');
+  };
   const label = color => (color === 'white' ? 'White' : 'Black');
   const LABELS = { main: 'Main', sideline: 'Side', alternative: 'Alt', trap: 'Trap' };
   const LINE_KINDS = { main: 'Main line', sideline: 'Sideline', alternative: 'Alternative', trap: 'Trap' };
   const snapshot = branch => ({ name: branch.name || '', label: branch.label, moves_san: branch.moves_san });
-  // The side at the bottom of the board: the one you are looking from.
-  const boardSide = () =>
-    (document.querySelector('main.analyse .cg-wrap')?.classList.contains('orientation-black') ? 'black' : 'white');
+  // On a finished game you played, the colour you had (Lichess shows your
+  // own game opened at /game/<id> from White's side); null elsewhere.
+  OX.playedSide = () => (OX.lichessGameId() ? OX.notes.playedColor(document.body?.dataset?.user,
+    [...document.querySelectorAll('main.analyse .game__meta__players .player')].map(player => ({
+      name: (player.querySelector('a.user-link')?.getAttribute('href') || '').replace(/^\/@\//, ''),
+      color: player.classList.contains('black') ? 'black' : player.classList.contains('white') ? 'white' : null,
+    }))) : null);
+  // The side you look from: the colour you played on a game of yours (a
+  // game you had Black in, shown from White's side, said "You left your
+  // White repertoire" and saved to White), else the one at the bottom.
+  const boardSide = () => OX.playedSide()
+    || (document.querySelector('main.analyse .cg-wrap')?.classList.contains('orientation-black') ? 'black' : 'white');
 
   OX.loadRepertoire = async () => {
     if (cache.index && Date.now() - cache.at < 60_000) return cache.index;
@@ -140,7 +154,7 @@
         const line = OX.movesOnBoard();
         if (!line) return null;
         const id = line.join(' ');
-        if (pathCache.id !== id) pathCache = { id, path: R.replay(line) };
+        if (pathCache.id !== id) pathCache = { id, path: R.replay(line, pathCache.path) };
         const path = pathCache.path;
         if (!path) return null;
         if (path.keys[path.keys.length - 1] !== key) {
@@ -235,6 +249,15 @@
         }, 'danger line-button');
         remove.setAttribute('data-delete-line', branch.id);
         remove.append('Delete');
+        // Every row has the same buttons: a screen reader heard "Edit this
+        // line" eight times in a row. Each says which line it is about.
+        const which = `${label(branch.color)}, ${branch.name ? `${branch.name}: ` : ''}${moves}`;
+        for (const button of [edit, remove]) button.setAttribute('aria-label', `${button.title} (${which})`);
+        const playRest = rest.length ? icon('play', `Play the rest of this line on the board (${rest.length} move${rest.length === 1 ? '' : 's'})`, () => OX.lichess.playUciList(rest)) : null;
+        const star = icon(main ? 'star' : 'starOutline', main ? 'Make it a sideline' : 'Make it a main line',
+          () => act(() => OX.bridge.api('PATCH', `/repertoire/tree/branches/${branch.id}`, { label: main ? 'sideline' : 'main', expected: snapshot(branch) }),
+            main ? 'Now a sideline.' : 'Now a main line.'), main ? 'on' : '');
+        for (const button of [playRest, star]) button?.setAttribute('aria-label', `${button.title} (${which})`);
         return OX.el('div', { class: 'linerow saved-line' },
           OX.el('div', { class: 'line-identity' },
             OX.el('span', { class: `dot ${branch.color}`, title: label(branch.color), role: 'img', 'aria-label': label(branch.color) }),
@@ -243,11 +266,7 @@
           OX.el('div', { class: 'line-meta' },
             OX.el('span', { class: `pill ${branch.label}`, text: LABELS[branch.label] || branch.label }),
             OX.el('span', { class: 'grow dim ellipsis small', title: detail, text: detail }),
-            OX.el('span', { class: 'actions' },
-              rest.length ? icon('play', `Play the rest of this line on the board (${rest.length} move${rest.length === 1 ? '' : 's'})`, () => OX.lichess.playUciList(rest)) : null,
-              icon(main ? 'star' : 'starOutline', main ? 'Make it a sideline' : 'Make it a main line',
-                () => act(() => OX.bridge.api('PATCH', `/repertoire/tree/branches/${branch.id}`, { label: main ? 'sideline' : 'main', expected: snapshot(branch) }),
-                  main ? 'Now a sideline.' : 'Now a main line.'), main ? 'on' : '')),
+            OX.el('span', { class: 'actions' }, playRest, star),
             remove));
       }
 
@@ -311,6 +330,14 @@
           class: 'line-search', type: 'search', placeholder: 'Search moves or opening names',
           'aria-label': 'Find a repertoire line', value: lineFilter,
           oninput: event => { lineFilter = event.target.value; applyFilter(); },
+          // Escape clears the search (the browser's own); on an empty one
+          // it goes back to the board position, as the link above does.
+          onkeydown: event => {
+            if (event.key === 'Escape' && !event.target.value) {
+              event.preventDefault();
+              body.querySelector('.manage-toggle')?.click();
+            }
+          },
         }) : null;
         if (managing) applyFilter();
         const heading = !managing && (matchesOnBoard ? 'Saved lines at this position' : `Saved lines before ${R.numberFrom(ply, [path.sans[ply]])}`);
@@ -451,9 +478,19 @@
         deleting = null;
         editor = { update };
         body.replaceChildren(draft);
+        setView();
         root.scrollTop = 0;
         update();
         heading.focus();
+      }
+
+      // Managing lines, or a line's form open: the box is about that alone.
+      // Your notes (drawn inside this box) is hidden meanwhile, and the
+      // list of lines scrolls with the box instead of in a little window of
+      // its own inside it (styles.js); explorerleft.js sizes the box anew.
+      function setView() {
+        root.classList.toggle('managing', managing && !form && !editor);
+        root.classList.toggle('focus-view', managing || !!form || !!editor);
       }
 
       function footer(path) {
@@ -477,13 +514,19 @@
               onclick: () => act(() => OX.bridge.api('PATCH', `/repertoire/tree/branches/${branch.id}`, {
                 moves_san: moves.join(' '), expected_moves_san: branch.sans.join(' '),
               }), `Extended “${name}”.`),
-            }, OX.el('span', { class: `dot ${branch.color}` }), `Extend “${R.shorten(name, 22)}”`));
+            }, OX.el('span', { class: `dot ${branch.color}` }), OX.el('span', { class: 'btn-text', text: `Extend “${R.shorten(name, 48)}”` })));
           }
           buttons.unshift(OX.el('button', { class: 'btn primary ox-open-save', onclick: () => openForm(line, path) }, svgEl('plus'), 'Save this line'));
         }
         const message = statusMessage();
         if (!message && !buttons.length) return null;
-        return OX.el('div', { class: 'footer' }, message, buttons.length ? OX.el('div', { class: 'btns' }, buttons) : null);
+        // Save this line and the first Extend share one row: the column is
+        // short beside the explorer. The Extend's name wraps beside Save
+        // instead of being cut to "EXTEND “CARO-KANN …" (lines of both colours
+        // often share an opening's name). A second Extend goes on its own row.
+        return OX.el('div', { class: 'footer' }, message,
+          buttons.length ? OX.el('div', { class: 'btns one-row' }, buttons.slice(0, 2)) : null,
+          buttons.length > 2 ? OX.el('div', { class: 'btns one-row' }, buttons.slice(2)) : null);
       }
 
       async function openForm(line, path) {
@@ -610,17 +653,26 @@
         const entry = index.positions.get(position.key);
         const path = boardPath();
         const left = path ? R.leftAt(index, path, side) : null;
-        const sections = COLORS.map(color => sideSection(entry, color)).filter(Boolean);
+        // The side you are looking from first (the board flipped to Black:
+        // your Black moves on top).
+        const sections = (side === 'black' ? [...COLORS].reverse() : COLORS).map(color => sideSection(entry, color)).filter(Boolean);
         const ended = COLORS.filter(c => entry?.reached[c]);
         const names = lines => (lines.length ? `: ${lines.map(nameOf).join(', ')}` : '');
         // Played past the end of a line of either colour (the warning above
         // is only about the side at the bottom of the board).
-        const past = left?.past ? left : path ? COLORS.map(c => R.leftAt(index, path, c)).find(l => l?.past) : null;
-        const status = sections.length
+        const pastColor = left?.past ? side : path ? COLORS.find(c => R.leftAt(index, path, c)?.past) : null;
+        const past = left?.past ? left : pastColor ? R.leftAt(index, path, pastColor) : null;
+        // The warning already says the line left your repertoire: "Not in
+        // your repertoire." under it said it a second time.
+        const warned = !!(left && !left.past);
+        const status = sections.length || (warned && !ended.length && !past)
           ? null
           : OX.el('div', { class: 'section dim' },
-            ended.length ? `End of your prepared line${names(entry.ends)}.`
-              : past ? `Past the end of your prepared line${names(past.ends)}.`
+            // Which colour's line: beside "You left your White repertoire"
+            // a bare "Past the end of your prepared line" read as the same
+            // line, while it was about a Black one.
+            ended.length ? `End of your ${ended.map(label).join(' and ')} line${ended.length > 1 ? 's' : ''}${names(entry.ends)}.`
+              : past ? `Past the end of your ${label(pastColor)} line${names(past.ends)}.`
                 : 'Not in your repertoire.');
         // Drawing again must not move what you were looking at: the list of
         // lines and the box itself keep their scroll positions.
@@ -635,12 +687,16 @@
             .find(selector => active?.matches(selector));
         const cursor = focusSelector && active.matches('input')
           ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
-        const lines = form ? null : linesSection(path);
+        // The saved lines themselves are listed only under Manage saved lines
+        // (the ones through this position first): beside the board the box
+        // shows just your moves, so it stays short.
+        const lines = form || !managing ? null : linesSection(path);
         const boardSections = [...leftBanner(left), ...sections, status];
         const startingPosition = position.key === OX.positionKey(START);
         const content = managing ? [manageLines(), lines || OX.el('div', { class: 'section dim', text: 'No saved lines.' }), statusMessage()]
           : [manageLines(), ...(startingPosition ? [...boardSections, lines] : [lines, ...boardSections]), footer(path)];
         body.replaceChildren(...content.filter(Boolean));
+        setView();
         const list = body.querySelector('.lines');
         if (list) list.scrollTop = listTop;
         root.scrollTop = boxTop;

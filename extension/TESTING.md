@@ -120,6 +120,18 @@ someone else's finished game, a study (switch chapters, open the explorer), `/pr
 and plain pages in a second tab (`/training`, `/practice`, `/streamer`) while watching the
 log above for a blink.
 
+**Your notes and the opening studies write to the user's real data.** Test them only on
+the test copy: `.runtime/notebook-test/run-test-app.sh` in the background (it replaces the
+app on :8001; switch with no Lichess tab open), and right before every save check that
+`curl -s 127.0.0.1:8001/api/notebook/studies` lists "Openings extension test" (the real
+database answers `"studies":[]`). With `--sync` the copy writes to Lichess: then save notes
+only in Black Caro-Kann lines (they go to the private test study); any other opening makes
+a real study in the user's account, and Lichess's API can't delete studies. Afterwards
+remove what you added, stop the test app and `launchctl kickstart -k gui/$(id -u)/com.openings.app`.
+Pages Lichess only shows at other widths: open one from a lichess.org page with a real
+click on a button you add (`window.open(url, 'x', 'popup,width=900,height=800')`) and
+measure it through the returned window.
+
 **Game pages stay clean** (there is no cross-tab lock: other tabs keep working):
 
 1. `lichess.org/tv/classical` and a real game (Play → *Play against computer*, level 1,

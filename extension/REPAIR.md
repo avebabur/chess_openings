@@ -26,6 +26,7 @@ Only `missing`, `hidden` and `error` need fixing.
 |---|---|---|---|
 | engine (Your Stockfish in Lichess) | analyse | `ceval` | after Lichess's engine bar; usually empty (`ok` with no size is normal) |
 | repertoire (Your repertoire) | analyse | `side` + position | left column, last |
+| notebook (Your notes) | analyse | `side` + position | inside the repertoire box, as its last section (a card of its own only without that box); hidden with nothing to say or with the app offline (`ok` with no size is normal) |
 | explorerleft (explorer in the left column) | analyse | `side` (+ `explorerBox`, the board) | an empty space at the end of the left column; Lichess's explorer is positioned over it on wide layouts |
 | annotate (Annotate chapter) | analyse | `moveList` | after the move list, only in a study chapter you can change; empty elsewhere (`ok` with no size is normal) |
 | mine (My games tab) | analyse | `explorerTitle` (optional: `n/a` while the explorer is closed) | in the explorer's tab row, before the gear; its content goes in the explorer's `.data` |

@@ -43,6 +43,9 @@ from sync_service import AccountSyncService  # noqa: E402
 from services import ExternalApiClients, SQLiteService  # noqa: E402
 from account_game_repository import ActiveAccountSync  # noqa: E402
 from repertoire_repository import RepertoireConflict  # noqa: E402
+import repertoire_repository  # noqa: E402
+import notebook  # noqa: E402  (your notes on moves, by position)
+import opening_studies  # noqa: E402  (the repertoire copied into Lichess studies)
 
 # Route handlers that touch SQLite are plain `def`, not `async def`: FastAPI runs
 # those in its threadpool. As coroutines they ran on the event loop itself, so a
@@ -393,8 +396,9 @@ def _line_name(name, moves_san):
 
 
 @api.post("/repertoire/tree/branches")
-def save_repertoire_branch(input: RepertoireBranchInput):
+def save_repertoire_branch(input: RepertoireBranchInput, background_tasks: BackgroundTasks):
     expected = input.expected.model_dump() if isinstance(input.expected, RepertoireBranchSnapshot) else input.expected
+    _studies_follow(background_tasks)
     try:
         return db.save_repertoire_branch(
             input.color, _line_name(input.name, input.moves_san), input.moves_san,
@@ -407,9 +411,11 @@ def save_repertoire_branch(input: RepertoireBranchInput):
 
 @api.delete("/repertoire/tree/branches/{branch_id}")
 def delete_repertoire_branch(
+    background_tasks: BackgroundTasks,
     branch_id: int = Path(gt=0, lt=2**63),
     expected: RepertoireBranchEditSnapshot | None = None,
 ):
+    _studies_follow(background_tasks)
     try:
         deleted = db.delete_repertoire_branch(branch_id, expected=expected.model_dump() if expected else None)
     except RepertoireConflict as e:
@@ -420,7 +426,9 @@ def delete_repertoire_branch(
 
 
 @api.patch("/repertoire/tree/branches/{branch_id}")
-def update_repertoire_branch(input: RepertoireBranchPatch, branch_id: int = Path(gt=0, lt=2**63)):
+def update_repertoire_branch(input: RepertoireBranchPatch, background_tasks: BackgroundTasks,
+                             branch_id: int = Path(gt=0, lt=2**63)):
+    _studies_follow(background_tasks)
     name = input.name
     if name is not None:
         # An emptied name gets the opening's name rather than the raw moves.
@@ -437,6 +445,105 @@ def update_repertoire_branch(input: RepertoireBranchPatch, branch_id: int = Path
     if not branch:
         raise HTTPException(404, "Branch not found")
     return branch
+
+
+# ---------- your notes (notebook.py) and the opening studies (opening_studies.py) ----------
+
+class NoteShape(BaseModel):
+    orig: str = Field(max_length=2)
+    dest: str | None = Field(default=None, max_length=2)
+    brush: str = Field(max_length=12)
+
+
+class NoteInput(BaseModel):
+    comment: str = Field(default="", max_length=notebook.MAX_COMMENT)
+    nags: list[int] = Field(default_factory=list, max_length=12)
+    shapes: list[NoteShape] = Field(default_factory=list, max_length=notebook.MAX_SHAPES)
+
+
+class PlyNoteInput(NoteInput):
+    # A longer line is refused by notebook.save_line, with a sentence that
+    # says how long a line may be (a 422 here only said "Couldn't save.").
+    ply: int = Field(ge=1, le=2000)
+
+
+class MoveNoteInput(NoteInput):
+    color: Literal["white", "black"]
+    fen_before: str = Field(min_length=10, max_length=120)
+    uci: str = Field(min_length=4, max_length=5)
+
+
+class SaveLineInput(BaseModel):
+    color: Literal["white", "black"]
+    moves_san: str = Field(min_length=1, max_length=4000)
+    notes: list[PlyNoteInput] = Field(default_factory=list, max_length=2000)
+    name: str = Field(default="", max_length=120)
+
+
+class AnnotatePgnInput(BaseModel):
+    color: Literal["white", "black"]
+    pgn: str = Field(min_length=1, max_length=200_000)
+
+
+def _studies_follow(background_tasks):
+    """After a change to the repertoire or the notes, bring the opening
+    studies on Lichess up to date (in the background: the answer doesn't wait)."""
+    if os.environ.get("OPENINGS_NO_STUDY_SYNC") != "1":
+        background_tasks.add_task(opening_studies.sync)
+
+
+def _note_dict(note):
+    return note.model_dump(exclude={"ply", "color", "fen_before", "uci"})
+
+
+@api.get("/notebook/notes")
+def notebook_notes(color: Literal["white", "black"] | None = None):
+    return {"notes": notebook.get_notes(color)}
+
+
+@api.put("/notebook/notes")
+def notebook_set_note(input: MoveNoteInput, background_tasks: BackgroundTasks):
+    """Write one note; one with nothing in it is removed."""
+    try:
+        note = notebook.set_note(input.color, input.fen_before, input.uci, **_note_dict(input))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _studies_follow(background_tasks)
+    return {"note": note}
+
+
+@api.post("/notebook/save")
+def notebook_save(input: SaveLineInput, background_tasks: BackgroundTasks):
+    """Save to repertoire: the moves as a line, what is written on them as notes."""
+    try:
+        name = _line_name(input.name, input.moves_san) if input.name.strip() else ""
+        result = notebook.save_line(input.color, input.moves_san,
+                                    [{"ply": n.ply, **_note_dict(n)} for n in input.notes], name=name)
+    except RepertoireConflict as e:
+        raise HTTPException(409, "The repertoire line changed while it was open") from e
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _studies_follow(background_tasks)
+    return result
+
+
+@api.post("/notebook/annotate-pgn")
+def notebook_annotate_pgn(input: AnnotatePgnInput):
+    """A game's PGN with your notes on it, for a new games-study chapter."""
+    try:
+        return notebook.annotate_pgn(input.pgn, input.color)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@api.get("/notebook/studies")
+def notebook_studies():
+    return opening_studies.list_studies()
+
+
+@api.post("/notebook/studies/sync")
+def notebook_studies_sync():
+    return opening_studies.sync()
 
 
 @api.get("/backup")
